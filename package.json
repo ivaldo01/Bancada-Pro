@@ -1,0 +1,21 @@
+{
+  "name": "bancada-pro",
+  "version": "0.1.0",
+  "private": true,
+  "main": "desktop.cjs",
+  "scripts": {
+    "start": "electron .",
+    "preview": "node preview.cjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@fontsource/cinzel": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1"
+  }
+}

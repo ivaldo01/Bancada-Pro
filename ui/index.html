@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Bancada Pro</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#inicio">
+        <span class="monogram" aria-hidden="true">S</span>
+        <span><strong>Bancada Pro</strong><small>Silva &amp; CO. Systems</small></span>
+      </a>
+      <nav aria-label="Menu principal" id="navigation"></nav>
+      <div class="sidebar-footer"><span class="connection-dot" id="connection-dot"></span><span id="connection-status" role="status">Verificando ambiente</span></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><span>Assistência técnica</span><span id="today"></span></header>
+      <main id="content" tabindex="-1"></main>
+    </div>
+  </div>
+</body>
+</html>
