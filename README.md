@@ -15,6 +15,12 @@ O Electron cria `bancada-pro.sqlite` no diretório de dados da aplicação do us
 
 Para conferir o layout no navegador, execute `npm run preview` e acesse `http://127.0.0.1:3000`. A prévia serve apenas a interface e os arquivos de fontes. O SQLite é inicializado pelo aplicativo desktop.
 
+## Ordens de serviço
+
+No aplicativo desktop, cadastre um cliente em **Clientes** e vincule um aparelho em **Equipamentos**. Em **Ordens de serviço**, selecione o aparelho, descreva o defeito, preencha o checklist e anexe até cinco fotos de entrada (JPEG, PNG ou WebP, até 5 MB cada).
+
+Após abrir a OS, use a página de detalhes para atualizar o status, consultar o histórico e salvar o comprovante em PDF. Cadastros, ordens, fotos e movimentações ficam no banco SQLite da estação. Cada OS recebe um token que será usado na integração com o portal público na Etapa 3.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
