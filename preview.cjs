@@ -5,6 +5,7 @@ const { join } = require('node:path');
 const assets = new Map([
   ['/', ['ui/index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['ui/styles.css', 'text/css; charset=utf-8']],
+  ['/service-desk.js', ['ui/service-desk.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['ui/app.js', 'text/javascript; charset=utf-8']],
 ]);
 

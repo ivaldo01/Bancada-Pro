@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  list: () => ipcRenderer.invoke('desk:list'),
+  addCustomer: input => ipcRenderer.invoke('desk:addCustomer', input),
+  addDevice: input => ipcRenderer.invoke('desk:addDevice', input),
+  addOrder: input => ipcRenderer.invoke('desk:addOrder', input),
+  getOrder: id => ipcRenderer.invoke('desk:getOrder', id),
+  setStatus: (id, status) => ipcRenderer.invoke('desk:setStatus', id, status),
+  saveReceipt: id => ipcRenderer.invoke('desk:saveReceipt', id),
   storageStatus: () => ipcRenderer.invoke('storage:status'),
 });

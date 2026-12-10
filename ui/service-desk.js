@@ -1,0 +1,212 @@
+const deskRoutes = ['clientes', 'equipamentos', 'ordens'];
+const deskTitles = { clientes: 'Clientes', equipamentos: 'Equipamentos', ordens: 'Ordens de serviço' };
+const orderCode = id => `OS-${String(id).padStart(6, '0')}`;
+const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const photoUrls = [];
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+async function deskCall(action, ...args) {
+  const result = await window.bancada[action](...args);
+  if (result.error) throw new Error(result.error);
+  return result.value;
+}
+
+function option(value, label, selected = false) {
+  return `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+}
+
+function textInput(label, name, max, { required = false, type = 'text' } = {}) {
+  return `<label>${label}<input name="${name}" type="${type}" maxlength="${max}"${required ? ' required' : ''}></label>`;
+}
+
+function form(title, action, fields, button) {
+  return `<section class="card desk-card">
+    <h2>${title}</h2>
+    <form data-action="${action}">
+      <div class="form-grid">${fields}</div>
+      <button class="primary-button" type="submit">${button}</button>
+      <p class="form-message" role="alert"></p>
+    </form>
+  </section>`;
+}
+
+function table(title, items, columns, empty) {
+  return `<section class="card desk-card"><h2>${title}</h2>${items.length ? `
+    <div class="table-scroll"><table><thead><tr>${columns.map(([label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+    <tbody>${items.map(item => `<tr>${columns.map(([, cell]) => `<td>${cell(item)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  ` : `<p>${empty}</p>`}</section>`;
+}
+
+function customerPage({ customers }) {
+  return form('Novo cliente', 'addCustomer', [
+    textInput('Nome', 'name', 120, { required: true }),
+    textInput('Telefone', 'phone', 40, { type: 'tel' }),
+  ].join(''), 'Cadastrar cliente') + table('Clientes cadastrados', customers, [
+    ['Nome', row => escapeHtml(row.name)], ['Telefone', row => escapeHtml(row.phone || '—')],
+  ], 'Nenhum cliente cadastrado.');
+}
+
+function devicePage({ customers, devices }) {
+  const registration = customers.length ? form('Novo equipamento', 'addDevice', `
+    <label>Cliente<select name="customerId" required>${option('', 'Selecione o cliente')}
+    ${customers.map(customer => option(customer.id, customer.name)).join('')}</select></label>
+    ${textInput('Tipo de equipamento', 'category', 80, { required: true })}
+    ${textInput('Marca e modelo', 'model', 120, { required: true })}
+    ${textInput('IMEI', 'imei', 40)}
+    ${textInput('Número de série', 'serial', 100)}
+  `, 'Cadastrar equipamento') : '<p>Cadastre um <a class="text-link" href="#clientes">cliente</a> para incluir um equipamento.</p>';
+
+  return registration + table('Equipamentos cadastrados', devices, [
+    ['Equipamento', row => escapeHtml(row.model)], ['Tipo', row => escapeHtml(row.category)],
+    ['Cliente', row => escapeHtml(row.customer)], ['IMEI', row => escapeHtml(row.imei || '—')],
+    ['Número de série', row => escapeHtml(row.serial || '—')],
+  ], 'Nenhum equipamento cadastrado.');
+}
+
+function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
+  const registration = devices.length ? form('Nova ordem de serviço', 'addOrder', `
+    <label class="full-width">Equipamento<select name="deviceId" required>${option('', 'Selecione o equipamento')}
+    ${devices.map(device => option(device.id, `${device.model} · ${device.customer}${device.serial || device.imei ? ` · ${device.serial || device.imei}` : ''}`)).join('')}</select></label>
+    <label>Defeito relatado<textarea name="reportedIssue" required maxlength="2000" rows="3"></textarea></label>
+    <label>Observações de entrada<textarea name="intakeNotes" maxlength="2000" rows="3"></textarea></label>
+    <fieldset class="full-width"><legend>Checklist de entrada</legend><div class="checklist">
+      ${checklist.map(item => `<label><input type="checkbox" name="checklist" value="${escapeHtml(item)}">${escapeHtml(item)}</label>`).join('')}
+    </div></fieldset>
+    <label class="full-width">Fotos de entrada<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple>
+      <small>Até ${maxPhotos} fotos em JPEG, PNG ou WebP, com ${maxPhotoSize / 1024 / 1024} MB por foto.</small>
+    </label>
+  `, 'Abrir ordem de serviço') : '<p>Cadastre um <a class="text-link" href="#equipamentos">equipamento</a> para abrir uma ordem de serviço.</p>';
+
+  return registration + table('Ordens registradas', orders, [
+    ['Código', row => `<a class="text-link code" href="#ordens/${row.id}">${orderCode(row.id)}</a>`],
+    ['Cliente', row => escapeHtml(row.customer)], ['Equipamento', row => escapeHtml(row.model)],
+    ['Status', row => escapeHtml(row.status)], ['Entrada', row => dateTime.format(new Date(row.created_at))],
+  ], 'Nenhuma ordem de serviço registrada.');
+}
+
+function detailPage(order) {
+  const photos = order.photos.map(({ mime_type: type, bytes }, index) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    photoUrls.push(url);
+    return `<img src="${url}" alt="Foto de entrada ${index + 1}">`;
+  }).join('');
+
+  return `
+    <div class="desk-actions"><a class="text-link" href="#ordens">← Ordens de serviço</a>
+    <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button></div>
+    <p class="form-message" id="receipt-message" role="status"></p>
+    <article class="card desk-card" id="receipt">
+      <p class="receipt-brand"><strong>Bancada Pro</strong> · Silva &amp; CO. Systems</p>
+      <h2>Comprovante de entrada <span class="code">${orderCode(order.id)}</span></h2>
+      <dl class="receipt-fields">
+        <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>
+        <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
+        <div><dt>Equipamento</dt><dd>${escapeHtml(order.category)} · ${escapeHtml(order.model)}</dd></div>
+        <div><dt>IMEI / série</dt><dd class="code">${escapeHtml([order.imei, order.serial].filter(Boolean).join(' / ') || '—')}</dd></div>
+        <div class="full-width"><dt>Defeito relatado</dt><dd>${escapeHtml(order.reported_issue)}</dd></div>
+        <div class="full-width"><dt>Observações de entrada</dt><dd>${escapeHtml(order.intake_notes || '—')}</dd></div>
+        <div class="full-width"><dt>Checklist de entrada</dt><dd>${escapeHtml(order.checklist.join(' · ') || 'Nenhum item marcado')}</dd></div>
+      </dl>
+    </article>
+    ${form('Status da ordem', 'setStatus', `
+      <label class="full-width">Status atual<select name="status" required>
+      ${order.statuses.map(status => option(status, status, status === order.status)).join('')}</select></label>
+    `, 'Atualizar status')}
+    ${table('Histórico de status', order.history, [
+      ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
+    ], 'Sem alterações registradas.')}
+    <section class="card desk-card"><h2>Fotos de entrada</h2>
+    ${photos ? `<div class="intake-photos">${photos}</div>` : '<p>Nenhuma foto anexada.</p>'}</section>
+  `;
+}
+
+function releaseDeskPhotos() {
+  for (const url of photoUrls.splice(0)) URL.revokeObjectURL(url);
+}
+
+async function renderDesk(route, id, current, feedback) {
+  const url = location.hash;
+  const routeIsCurrent = () => current() && location.hash === url;
+  content.innerHTML = `<h1>${deskTitles[route]}</h1><p role="status">Carregando registros…</p>`;
+
+  if (!window.bancada) {
+    content.innerHTML = `<h1>${deskTitles[route]}</h1><section class="card module">
+      <h2>Disponível no aplicativo desktop</h2><p>Abra o Bancada Pro no computador da assistência para acessar os registros locais.</p>
+    </section>`;
+    return;
+  }
+
+  try {
+    const data = id ? await deskCall('getOrder', id) : await deskCall('list');
+    if (!routeIsCurrent()) return;
+    const pages = { clientes: customerPage, equipamentos: devicePage, ordens: orderPage };
+    content.innerHTML = `<h1>${id ? orderCode(id) : deskTitles[route]}</h1>
+      <p class="desk-feedback" role="status">${escapeHtml(feedback || '')}</p>
+      ${id ? detailPage(data) : pages[route](data)}`;
+
+    const editor = content.querySelector('form[data-action]');
+    if (editor) editor.addEventListener('submit', event => submitDesk(event, editor, data, id, routeIsCurrent));
+    const receipt = content.querySelector('[data-receipt]');
+    if (receipt) receipt.addEventListener('click', async () => {
+      const message = content.querySelector('#receipt-message');
+      receipt.disabled = true;
+      try {
+        if (await window.bancada.saveReceipt(id)) message.textContent = 'Comprovante salvo.';
+      } catch {
+        message.textContent = 'Não foi possível salvar o comprovante.';
+      } finally {
+        receipt.disabled = false;
+      }
+    });
+  } catch (error) {
+    if (routeIsCurrent()) content.innerHTML = `<h1>${deskTitles[route]}</h1><p role="alert">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function submitDesk(event, editor, data, id, current) {
+  event.preventDefault();
+  const button = editor.querySelector('button');
+  const message = editor.querySelector('.form-message');
+  if (button.disabled) return;
+  button.disabled = true;
+  message.textContent = '';
+  const formData = new FormData(editor);
+  const values = Object.fromEntries(formData);
+  const action = editor.dataset.action;
+
+  try {
+    let result;
+    if (action === 'addOrder') {
+      const files = formData.getAll('photos').filter(file => file.name);
+      if (files.length > data.maxPhotos || files.some(file => file.size > data.maxPhotoSize)) {
+        throw new Error('Confira o número e o tamanho das fotos.');
+      }
+      const photos = await Promise.all(files.map(async file => ({ type: file.type, bytes: await file.arrayBuffer() })));
+      result = await deskCall(action, { ...values, deviceId: Number(values.deviceId), checklist: formData.getAll('checklist'), photos });
+    } else if (action === 'setStatus') {
+      await deskCall(action, id, values.status);
+    } else if (action === 'addDevice') {
+      await deskCall(action, { ...values, customerId: Number(values.customerId) });
+    } else {
+      await deskCall(action, values);
+    }
+
+    if (!current()) return;
+    if (action === 'addOrder') {
+      deskFeedback = 'Ordem de serviço aberta.';
+      location.hash = `ordens/${result}`;
+    } else {
+      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.' }[action];
+      render();
+    }
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}

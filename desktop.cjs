@@ -1,4 +1,6 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { writeFile } = require('node:fs/promises');
+const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 
@@ -36,6 +38,34 @@ app.whenReady().then(() => {
     if (!database) return { connected: false };
     const row = database.prepare("SELECT value FROM app_settings WHERE key = 'schema_version'").get();
     return { connected: Boolean(row), version: row?.value };
+  });
+
+  const desk = database && createServiceDesk(database);
+
+  for (const action of ['list', 'addCustomer', 'addDevice', 'addOrder', 'getOrder', 'setStatus']) {
+    ipcMain.handle(`desk:${action}`, (_event, ...args) => {
+      if (!desk) return { error: 'Banco de dados local indisponível.' };
+      try {
+        return { value: desk[action](...args) };
+      } catch (error) {
+        if (!error.code) return { error: error.message };
+        console.error('Falha na operação da bancada:', error);
+        return { error: 'Não foi possível concluir a operação no banco local.' };
+      }
+    });
+  }
+
+  ipcMain.handle('desk:saveReceipt', async (event, id) => {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: 'Salvar comprovante da OS',
+      defaultPath: `OS-${String(id).padStart(6, '0')}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (canceled || !filePath) return false;
+    await writeFile(filePath, await event.sender.printToPDF({ pageSize: 'A4' }));
+    return true;
   });
 
   createWindow();
