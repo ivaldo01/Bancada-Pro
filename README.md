@@ -112,3 +112,9 @@ Para uma peça comprada de fornecedor e aplicada na OS, use **Abrir troca com fo
 No **Financeiro**, configure a taxa total de cada maquininha para cada número de parcelas usado pela loja. Na OS, abra **Pagamento no cartão**, escolha a taxa e informe o total passado no cartão e os custos diretos do reparo. O orçamento da OS, quando disponível, preenche a sugestão de valor recebido. O líquido é o total menos a taxa arredondada ao centavo. O lucro desconta também os custos informados, inclusive quando o resultado é negativo.
 
 Cada OS aceita um pagamento no cartão ativo. O registro guarda o nome, as parcelas e a taxa aplicada na venda, mesmo se a configuração mudar depois. Para corrigir o lançamento, estorne o registro local com um motivo e faça um novo lançamento. O estorno no cartão deve ser feito junto à operadora.
+
+### Histórico e garantia por aparelho
+
+Em **Garantia**, busque um aparelho pelo modelo, cliente, IMEI ou número de série. Abra o cadastro para consultar as OS e garantias daquele aparelho. Reutilize o cadastro nas visitas seguintes para manter o histórico no mesmo lugar.
+
+Na OS entregue, abra **Histórico do aparelho e garantia** e registre o prazo em dias corridos e a cobertura combinada. O sistema usa a data da última entrega registrada no momento do lançamento e soma o prazo informado. A garantia fica vigente até o fim da data exibida. O período e a cobertura ficam preservados no histórico da OS.

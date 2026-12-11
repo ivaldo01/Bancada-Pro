@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  findWarrantyDevices: query => ipcRenderer.invoke('desk:findWarrantyDevices', query),
+  deviceHistory: id => ipcRenderer.invoke('desk:deviceHistory', id),
+  orderWarranty: id => ipcRenderer.invoke('desk:orderWarranty', id),
+  registerWarranty: (id, input) => ipcRenderer.invoke('desk:registerWarranty', id, input),
   cardFinance: () => ipcRenderer.invoke('desk:cardFinance'),
   orderCardPayments: id => ipcRenderer.invoke('desk:orderCardPayments', id),
   saveCardRate: input => ipcRenderer.invoke('desk:saveCardRate', input),

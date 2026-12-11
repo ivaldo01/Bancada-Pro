@@ -165,7 +165,7 @@ app.whenReady().then(() => {
     }
   });
 
-  for (const action of ['cardFinance', 'orderCardPayments', 'saveCardRate', 'registerCardPayment', 'voidCardPayment', 'dashboard', 'whatsappHistory', 'inventory', 'createPurchaseOrder', 'receivePurchaseItem', 'cancelPurchaseOrder', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'openRMA', 'updateRMA', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
+  for (const action of ['findWarrantyDevices', 'deviceHistory', 'orderWarranty', 'registerWarranty', 'cardFinance', 'orderCardPayments', 'saveCardRate', 'registerCardPayment', 'voidCardPayment', 'dashboard', 'whatsappHistory', 'inventory', 'createPurchaseOrder', 'receivePurchaseItem', 'cancelPurchaseOrder', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'openRMA', 'updateRMA', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {

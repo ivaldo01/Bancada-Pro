@@ -1,3 +1,4 @@
+const { migrateWarranty, createWarranty } = require('./warranty.cjs');
 const { migrateCardPayments, createCardPayments } = require('./card-payments.cjs');
 const { randomBytes } = require('node:crypto');
 const { createWhatsAppQueue, migrateWhatsApp } = require('./whatsapp.cjs');
@@ -99,8 +100,9 @@ function migrateServiceDesk(database) {
   migrateWhatsApp(database);
   migrateInventory(database);
   migrateCardPayments(database);
+  migrateWarranty(database);
   database.exec(`
-    UPDATE app_settings SET value = '17' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16');
+    UPDATE app_settings SET value = '18' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17');
     COMMIT;
   `);
 }
@@ -181,6 +183,7 @@ function createServiceDesk(database) {
   return {
     ...createInventory(database, { field, identifier, transaction }),
     ...createCardPayments(database, { field, identifier, transaction }),
+    ...createWarranty(database, { field, identifier, transaction }),
     dashboard: () => readDashboard(database),
 
     saveBudget(id, items) {
