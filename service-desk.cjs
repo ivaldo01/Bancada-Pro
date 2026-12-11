@@ -2,6 +2,15 @@ const { randomBytes } = require('node:crypto');
 
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = ['Liga', 'Tela íntegra', 'Carregador recebido', 'Chip/cartão removido'];
+const exitItems = [
+  ['microphone', 'Microfone testado'],
+  ['cameras', 'Câmeras testadas'],
+  ['charge', 'Carga testada'],
+  ['screws', 'Parafusos conferidos'],
+  ['screenProtector', 'Película aplicada'],
+];
+const releaseStatuses = ['Pronta', 'Entregue'];
+
 const imageTypes = {
   'image/png': bytes => bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
   'image/jpeg': bytes => bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255])),
@@ -53,7 +62,11 @@ function migrateServiceDesk(database) {
       bytes BLOB NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS order_photos_by_order ON order_photos(order_id);
-    UPDATE app_settings SET value = '2' WHERE key = 'schema_version' AND value = '1';
+    CREATE TABLE IF NOT EXISTS order_exit_checks (
+      history_id INTEGER PRIMARY KEY REFERENCES order_status_history(id),
+      checks TEXT NOT NULL
+    ) STRICT;
+    UPDATE app_settings SET value = '3' WHERE key = 'schema_version' IN ('1', '2');
     COMMIT;
   `);
 }
@@ -94,6 +107,12 @@ function transaction(database, work) {
 
 function createServiceDesk(database) {
   const statusInsert = database.prepare('INSERT INTO order_status_history (order_id, status) VALUES (?, ?)');
+  const latestExitCheck = database.prepare(`
+    SELECT checks, history.created_at FROM order_status_history AS history
+    LEFT JOIN order_exit_checks ON history.id = order_exit_checks.history_id
+    WHERE history.order_id = ? ORDER BY history.id DESC LIMIT 1
+  `);
+  const exitInsert = database.prepare('INSERT INTO order_exit_checks (history_id, checks) VALUES (?, ?)');
   const photoInsert = database.prepare('INSERT INTO order_photos (order_id, mime_type, bytes) VALUES (?, ?, ?)');
   const orderDetails = `
     SELECT orders.id, orders.reported_issue, orders.intake_notes, orders.checklist,
@@ -166,18 +185,42 @@ function createServiceDesk(database) {
       if (!order) throw new Error('Ordem de serviço não encontrada.');
       const history = database.prepare('SELECT status, created_at FROM order_status_history WHERE order_id = ? ORDER BY id DESC').all(id);
       const photos = database.prepare('SELECT mime_type, bytes FROM order_photos WHERE order_id = ? ORDER BY id').all(id);
-      return { ...order, checklist: JSON.parse(order.checklist), history, photos, statuses };
+      const exit = latestExitCheck.get(id);
+      return {
+        ...order, checklist: JSON.parse(order.checklist), history, photos, statuses,
+        exitItems, releaseStatuses,
+        exitCheck: exit?.checks ? { answers: JSON.parse(exit.checks), createdAt: exit.created_at } : null,
+      };
     },
 
-    setStatus(id, status) {
+    setStatus(id, status, answers = {}) {
       if (!statuses.includes(status)) throw new Error('Selecione um status válido.');
       return transaction(database, () => {
         const current = database.prepare('SELECT status FROM service_orders WHERE id = ?').get(identifier(id));
         if (!current) throw new Error('Ordem de serviço não encontrada.');
-        if (current.status !== status) {
-          database.prepare('UPDATE service_orders SET status = ? WHERE id = ?').run(status, id);
-          statusInsert.run(id, status);
+        const previousCheck = latestExitCheck.get(id)?.checks;
+        const requiresCheck = releaseStatuses.includes(status);
+        if (current.status === status && (!requiresCheck || previousCheck || status === 'Entregue')) return;
+        if (status === 'Entregue' && current.status !== 'Pronta') {
+          throw new Error('Marque a ordem como pronta para retirada antes de registrar a entrega.');
         }
+
+        let completedCheck;
+        if (requiresCheck) {
+          if (status === 'Entregue' && previousCheck) {
+            completedCheck = previousCheck;
+          } else {
+            const entries = exitItems.map(([key]) => [key, answers?.[key]]);
+            if (entries.some(([, answer]) => answer !== 'ok' && answer !== 'na')) {
+              throw new Error('Preencha todos os itens do checklist de saída.');
+            }
+            completedCheck = JSON.stringify(Object.fromEntries(entries));
+          }
+        }
+
+        database.prepare('UPDATE service_orders SET status = ? WHERE id = ?').run(status, id);
+        const { lastInsertRowid } = statusInsert.run(id, status);
+        if (completedCheck) exitInsert.run(lastInsertRowid, completedCheck);
       });
     },
   };
