@@ -5,7 +5,7 @@ const sections = [
   { id: 'clientes', label: 'Clientes', icon: '♙', description: 'Cadastro e histórico de atendimento dos clientes.' },
   { id: 'equipamentos', label: 'Equipamentos', icon: '▯', description: 'Identificação de aparelhos por IMEI ou número de série.' },
   { id: 'portal', label: 'Portal da OS', icon: '↗', description: 'Acompanhamento público da OS e compartilhamento pelo WhatsApp.', milestone: 3 },
-  { id: 'estoque', label: 'Estoque', icon: '◇', description: 'Controle de peças e baixas por ordem de serviço.', milestone: 4 },
+  { id: 'estoque', label: 'Estoque e peças', icon: '◇', description: 'Controle de peças e baixas por ordem de serviço.', milestone: 4 },
   { id: 'garantia', label: 'Garantia', icon: '✓', description: 'Histórico de reparos e garantias por aparelho.', milestone: 4 },
   { id: 'financeiro', label: 'Financeiro', icon: '＄', description: 'Caixa, pagamentos e comissões técnicas.', milestone: 4 },
   { id: 'configuracoes', label: 'Configurações', icon: '⚙', description: 'Consulte o status do armazenamento da estação.' },
@@ -50,6 +50,10 @@ function render() {
   }
   if (active.id === 'bancada') {
     void renderKanban(boardDetail ? Number(boardDetail[1]) : null, current, feedback);
+    return;
+  }
+  if (active.id === 'estoque') {
+    void renderInventory(current);
     return;
   }
   if (deskRoutes.includes(active.id)) {

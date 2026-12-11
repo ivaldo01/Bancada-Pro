@@ -144,7 +144,7 @@ app.whenReady().then(() => {
     void tick();
   }
 
-  for (const action of ['dashboard', 'whatsappHistory', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
+  for (const action of ['dashboard', 'whatsappHistory', 'inventory', 'savePart', 'adjustStock', 'orderInventory', 'consumePart', 'reverseConsumption', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {

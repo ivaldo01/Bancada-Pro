@@ -224,6 +224,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
         .map(status => option(status, status === 'Pronta' ? 'Pronta para retirada' : status, status === order.status)).join('')}</select></label>
       ${exitFields(order)}
     `, 'Atualizar status')}
+    ${readOnly ? '' : orderStockSection()}
     ${readOnly ? '' : budgetSection(order.budget)}
     ${!readOnly ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
@@ -438,6 +439,7 @@ function bindWhatsAppHistory(container, id, current) {
 }
 
 function bindDeskActions(container, data, id, current) {
+  if (id) bindOrderStock(container, data, id, current);
   bindBudget(container, id, current);
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);
