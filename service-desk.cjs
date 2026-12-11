@@ -156,6 +156,7 @@ function createServiceDesk(database) {
 
   return {
     dashboard: () => readDashboard(database),
+    whatsappHistory: id => whatsapp.history(identifier(id)),
 
     list() {
       return {

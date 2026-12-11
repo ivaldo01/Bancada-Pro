@@ -37,7 +37,15 @@ Em **Clientes**, registre a autorização de quem quer receber atualizações e 
 
 Para ativar o envio pela API oficial da Meta, configure no processo desktop `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION` e `WHATSAPP_STATUS_TEMPLATE`. Use um modelo de utilidade aprovado em `pt_BR`, com dois parâmetros de corpo na ordem código da OS e status. Exemplo de corpo para submeter à aprovação: “Atualização da sua ordem {{1}}. Status: {{2}}.”
 
-A fila é processada com o desktop aberto e online. A ficha da OS mostra a situação de cada aviso. **Aceita pela Meta** indica que a API aceitou o envio. A confirmação de entrega ao destinatário depende da futura integração do webhook. Falhas que permitem tentativa segura são reagendadas; um envio de resultado ambíguo fica como **Envio não confirmado**.
+A fila é processada com o desktop aberto e online. A ficha da OS mostra a situação de cada aviso. **Aceita pela Meta** indica que a API aceitou o envio. Com o webhook configurado, a ficha também registra envio, entrega, leitura ou falha conforme os retornos da Meta. Falhas que permitem tentativa segura são reagendadas; um envio de resultado ambíguo fica como **Envio não confirmado**.
+
+### Confirmações de entrega
+
+Na Vercel, configure `WHATSAPP_META_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECEIPTS_TOKEN`, `UPSTASH_REDIS_RECEIPTS_REST_URL` e `UPSTASH_REDIS_RECEIPTS_REST_TOKEN`. A credencial de Redis das confirmações precisa consultar chaves e executar a atualização atômica de estado. As credenciais de leitura das OS públicas continuam separadas.
+
+No aplicativo da Meta, cadastre `https://<hub>/api/whatsapp-webhook` como URL de retorno, informe o valor de `WHATSAPP_WEBHOOK_VERIFY_TOKEN` e assine o campo `messages` da conta do WhatsApp Business. A assinatura do corpo é validada com o segredo do aplicativo, e são considerados somente os retornos do número configurado.
+
+No desktop, configure `WHATSAPP_RECEIPTS_URL` com o endereço HTTPS do hub e `WHATSAPP_RECEIPTS_TOKEN` com o mesmo segredo de consulta do servidor (ao menos 32 caracteres). A estação consulta em lotes os avisos com identificador da Meta e grava o estado no SQLite. O botão **Atualizar histórico** recarrega as confirmações já sincronizadas. O hub guarda apenas o hash do identificador e o código de estado por até 30 dias após a última mudança confirmada.
 
 ## Portal de acompanhamento
 

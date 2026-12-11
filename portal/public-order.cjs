@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { redisCommand } = require('./redis.cjs');
 
 const statusValues = new Set([
   'Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça',
@@ -62,18 +63,8 @@ function projectSnapshot(snapshot, now = Date.now()) {
 
 async function readPublishedOrder(key) {
   const { UPSTASH_REDIS_REST_URL: rawUrl, UPSTASH_REDIS_REST_TOKEN: token } = process.env;
-  const url = rawUrl ? new URL(rawUrl) : null;
-  if (url?.protocol !== 'https:' || !token) throw new Error('Armazenamento do portal indisponível.');
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(['GET', key]),
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error('Falha ao consultar a publicação.');
-  const { result, error } = await response.json();
-  if (error || (result !== null && typeof result !== 'string')) throw new Error('Resposta inválida do armazenamento.');
+  const result = await redisCommand(rawUrl, token, ['GET', key]);
+  if (result !== null && typeof result !== 'string') throw new Error('Resposta inválida do armazenamento.');
   return result === null ? null : JSON.parse(result);
 }
 

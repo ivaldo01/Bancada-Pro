@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
 const { writeFile } = require('node:fs/promises');
 const { createWhatsAppQueue, metaSender } = require('./whatsapp.cjs');
+const { receiptsClient } = require('./whatsapp-receipts.cjs');
 const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
@@ -44,17 +45,24 @@ app.whenReady().then(() => {
 
   const desk = database && createServiceDesk(database);
   const sender = metaSender();
-  ipcMain.handle('desk:whatsappStatus', () => ({ value: { configured: Boolean(desk && sender) } }));
-  if (desk && sender) {
+  const readReceipts = receiptsClient();
+  ipcMain.handle('desk:whatsappStatus', () => ({
+    value: { configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts) },
+  }));
+  if (desk && (sender || readReceipts)) {
     const queue = createWhatsAppQueue(database);
     let processing = false;
     const tick = async () => {
       if (processing || !net.online) return;
       processing = true;
       try {
-        await queue.deliverOne(sender);
-      } catch {
-        if (whatsappTimer) console.error('Falha ao processar a fila do WhatsApp.');
+        const operations = [];
+        if (sender) operations.push(queue.deliverOne(sender));
+        if (readReceipts) operations.push(queue.synchronizeReceipts(readReceipts));
+        const results = await Promise.allSettled(operations);
+        if (whatsappTimer && results.some(result => result.status === 'rejected')) {
+          console.error('Falha ao processar a fila ou as confirmações do WhatsApp.');
+        }
       } finally {
         processing = false;
       }
@@ -63,7 +71,7 @@ app.whenReady().then(() => {
     void tick();
   }
 
-  for (const action of ['dashboard', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
+  for (const action of ['dashboard', 'whatsappHistory', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {

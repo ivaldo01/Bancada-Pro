@@ -177,6 +177,7 @@ function recordedExitCheck(order) {
 
 const whatsappStates = {
   queued: 'Na fila', sending: 'Enviando', accepted: 'Aceita pela Meta',
+  sent: 'Enviada pela Meta', delivered: 'Entregue ao destinatário', read: 'Lida pelo destinatário',
   failed: 'Falha no envio', uncertain: 'Envio não confirmado', canceled: 'Cancelada',
 };
 
@@ -219,11 +220,15 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${table('Histórico de status', order.history, [
       ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
     ], 'Sem alterações registradas.')}
-    ${!readOnly && order.whatsappHistory.length ? table('Notificações pelo WhatsApp', order.whatsappHistory, [
-      ['Evento', row => escapeHtml(row.status)],
-      ['Situação', row => escapeHtml(whatsappStates[row.state])],
-      ['Data da OS', row => dateTime.format(new Date(row.created_at))],
-    ], '') : ''}
+    ${!readOnly && order.whatsappHistory.length ? `<div data-whatsapp-history>
+      ${table('Notificações pelo WhatsApp', order.whatsappHistory, [
+        ['Evento', row => escapeHtml(row.status)],
+        ['Situação', row => `<span data-whatsapp-state>${escapeHtml(whatsappStates[row.state])}</span>`],
+        ['Data da OS', row => dateTime.format(new Date(row.created_at))],
+      ], '')}
+      <button class="primary-button" type="button" data-whatsapp-refresh>Atualizar histórico</button>
+      <p class="form-message" role="status" data-whatsapp-feedback></p>
+    </div>` : ''}
     <section class="card desk-card"><h2>Fotos de entrada</h2>
     ${photos ? `<div class="intake-photos">${photos}</div>` : '<p>Nenhuma foto anexada.</p>'}</section>
   `;
@@ -259,7 +264,36 @@ async function renderDesk(route, id, current, feedback) {
   }
 }
 
+function bindWhatsAppHistory(container, id, current) {
+  const button = container.querySelector('[data-whatsapp-refresh]');
+  if (!button) return;
+  const feedback = container.querySelector('[data-whatsapp-feedback]');
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    feedback.textContent = '';
+    try {
+      const history = await deskCall('whatsappHistory', id);
+      if (!current()) return;
+      const states = container.querySelectorAll('[data-whatsapp-state]');
+      if (states.length !== history.length) {
+        render();
+        return;
+      }
+      states.forEach((cell, index) => {
+        cell.textContent = whatsappStates[history[index].state];
+      });
+      feedback.textContent = 'Histórico atualizado.';
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 function bindDeskActions(container, data, id, current) {
+  bindWhatsAppHistory(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
     const exit = editor.querySelector('.exit-fields');
     if (exit) {
