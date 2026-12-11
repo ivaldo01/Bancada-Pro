@@ -8,6 +8,13 @@ const demoOrder = projectSnapshot({
   receivedAt: '2026-12-09T14:32:00Z',
   dueDate: '2026-12-14',
   status: 'Em reparo',
+  budget: {
+    revision: '0123456789abcdef0123456789abcdef',
+    items: [
+      { description: 'Módulo de tela', kind: 'Peça', unitCents: 48000, quantity: 1 },
+      { description: 'Troca e testes', kind: 'Mão de obra', unitCents: 20000, quantity: 1 },
+    ],
+  },
   timeline: [
     { status: 'Recebida', at: '2026-12-09T14:32:00Z' },
     { status: 'Em diagnóstico', at: '2026-12-09T16:15:00Z' },

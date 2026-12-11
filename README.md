@@ -63,7 +63,9 @@ Para incluir o link no WhatsApp, aprove um segundo modelo de utilidade em `pt_BR
 
 Após uma publicação confirmada, a estação enfileira o link para o cliente autorizado. Atualizações do mesmo link não repetem o aviso, e a revogação cancela envios ainda na fila. A ficha oferece **Mostrar QR Code** para o link publicado. O QR da ficha serve para acompanhamento público; a etiqueta térmica de bancada permanece no plano.
 
-A aprovação de orçamento segue nas próximas entregas do portal.
+Em **Orçamento da OS**, registre peças e mão de obra com quantidade e valor unitário. Salve o orçamento e publique ou atualize o portal para disponibilizar a versão ao cliente. O total é calculado em centavos. No portal, o cliente aprova a versão que está vendo. Se a versão mudar, ele precisa conferi-la antes de aprovar. Na ficha da OS, use **Consultar aprovação** para registrar a decisão no SQLite. A revogação do link também recupera uma aprovação existente.
+
+A aprovação de orçamento usa a mesma infraestrutura de publicação. O envio de um aviso específico de orçamento pelo WhatsApp e os adicionais opcionais seguem no plano.
 
 ## Etapas
 

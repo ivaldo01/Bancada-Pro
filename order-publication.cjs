@@ -1,4 +1,5 @@
 const { randomBytes } = require('node:crypto');
+const { orderBudget } = require('./order-budget.cjs');
 const { createWhatsAppQueue } = require('./whatsapp.cjs');
 const { maxPublicPhotos, validPublicPhoto } = require('./portal/photo-policy.cjs');
 
@@ -14,26 +15,38 @@ function portalClient(env = process.env, request = fetch) {
     return null;
   }
 
+  async function call(method, token, snapshot) {
+    const response = await request(new URL('/api/publish-order', origin), {
+      method,
+      headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, snapshot }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(12_000),
+    });
+    const result = await response.json();
+    if (result.error === 'budget_already_approved') {
+      throw new Error('O cliente aprovou a versão publicada. Consulte a aprovação antes de atualizar o portal.');
+    }
+    if (!response.ok) throw new Error('O hub não confirmou a alteração.');
+    return result;
+  }
+
   return {
     origin,
     async submit(token, snapshot) {
-      const method = snapshot ? 'PUT' : 'DELETE';
-      const response = await request(new URL('/api/publish-order', origin), {
-        method,
-        headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, snapshot }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!response.ok || (await response.json()).published !== Boolean(snapshot)) {
-        throw new Error('O hub não confirmou a alteração.');
-      }
+      const result = await call(snapshot ? 'PUT' : 'DELETE', token, snapshot);
+      if (result.published !== Boolean(snapshot)) throw new Error('O hub não confirmou a alteração.');
+      return result;
+    },
+    async fetchBudget(token) {
+      return (await call('POST', token)).budget;
     },
   };
 }
 
 function createOrderPublication(database, getOrder, client, encodePhoto) {
   const whatsapp = createWhatsAppQueue(database);
+  const budgets = orderBudget(database);
   const state = database.prepare(`
     SELECT orders.tracking_token, publication.origin, publication.published_at,
            publication.selection, publication.busy_until
@@ -62,6 +75,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       configured: Boolean(client && compatibleHub),
       differentHub: Boolean(client && !compatibleHub),
       canRevoke: Boolean(row.origin),
+      budget: budgets.get(id),
       publishedAt: row.published_at,
       selection: row.selection ? JSON.parse(row.selection) : null,
       url: row.published_at ? new URL(`/os/${row.tracking_token}`, row.origin).href : null,
@@ -94,6 +108,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       timeline: order.history.slice(0, 80).map(({ status, created_at }) => ({ status, at: created_at })),
       publicUpdate: note ? { text: note, at: timestamp } : null,
       photos,
+      ...(order.budget ? { budget: order.budget } : {}),
     };
     return { snapshot, selection, timestamp };
   }
@@ -113,12 +128,13 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       // Reload the token after claiming the order in case another window just revoked it.
       const { tracking_token: token } = saved(id);
       if (input === null) {
-        await client.submit(token);
+        const confirmation = await client.submit(token);
         database.exec('BEGIN IMMEDIATE');
         try {
           database.prepare('UPDATE service_orders SET tracking_token = ? WHERE id = ?').run(randomBytes(24).toString('base64url'), id);
           database.prepare('DELETE FROM order_portal_publication WHERE order_id = ?').run(id);
           whatsapp.cancelPortal(id, token);
+          budgets.recordApproval(id, confirmation?.budget);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -147,7 +163,17 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     }
   }
 
-  return { details, change };
+  async function refreshBudget(id) {
+    const row = saved(id);
+    if (!client || row.origin !== client.origin || !row.published_at) {
+      throw new Error('Publique a ordem no portal antes de consultar a aprovação.');
+    }
+    const budget = await client.fetchBudget(row.tracking_token);
+    budgets.recordApproval(id, budget);
+    return { budget: budgets.get(id), publishedBudget: budget };
+  }
+
+  return { details, change, refreshBudget };
 }
 
 module.exports = { createOrderPublication, portalClient };

@@ -1,0 +1,129 @@
+const budgetCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function budgetLine(item = {}) {
+  return `<div class="budget-line">
+    <label>Descrição<input name="description" required maxlength="160" value="${escapeHtml(item.description ?? '')}"></label>
+    <label>Tipo<select name="kind">
+      ${option('Peça', 'Peça', item.kind === 'Peça')}${option('Mão de obra', 'Mão de obra', item.kind === 'Mão de obra')}
+    </select></label>
+    <label>Qtd.<input name="quantity" type="number" min="1" max="999" required value="${item.quantity ?? 1}"></label>
+    <label>Valor unitário (R$)<input name="price" inputmode="decimal" placeholder="0,00" required
+      value="${item.unitCents === undefined ? '' : (item.unitCents / 100).toFixed(2).replace('.', ',')}"></label>
+    <button class="publication-revoke" type="button" data-remove-item aria-label="Remover item">Remover</button>
+  </div>`;
+}
+
+function budgetSection(budget) {
+  return `<details class="card desk-card portal-publication" data-budget>
+    <summary>Orçamento da OS</summary>
+    <div data-budget-content>${budgetEditor(budget)}</div>
+  </details>`;
+}
+
+function budgetEditor(budget) {
+  if (budget?.approvedAt) return `
+    <p class="budget-approved">Aprovado pelo link em ${dateTime.format(new Date(budget.approvedAt))}.</p>
+    <ul class="budget-approved-items">${budget.items.map(item =>
+      `<li>${item.quantity} × ${escapeHtml(item.description)} · ${budgetCurrency.format(item.quantity * item.unitCents / 100)}</li>`).join('')}</ul>
+    <p><strong>Total: ${budgetCurrency.format(budget.totalCents / 100)}</strong></p>
+  `;
+
+  return `<form data-budget-form>
+    <div data-budget-lines>${budget ? budget.items.map(budgetLine).join('') : budgetLine()}</div>
+    <p><strong>Total: <span data-budget-total>${budgetCurrency.format((budget?.totalCents ?? 0) / 100)}</span></strong></p>
+    <div class="publication-actions">
+      <button class="primary-button" type="button" data-add-item>Adicionar item</button>
+      <button class="primary-button" type="submit">Salvar orçamento</button>
+      <button class="primary-button" type="button" data-budget-sync>Consultar aprovação</button>
+    </div>
+    <p class="form-message" data-budget-message role="status"></p>
+  </form>`;
+}
+
+function readBudgetRows(lines) {
+  return [...lines.children].map(row => {
+    const input = name => row.querySelector(`[name="${name}"]`).value.trim();
+    const amount = /^(\d{1,6})(?:[,.](\d{1,2}))?$/.exec(input('price'));
+    return {
+      description: input('description'),
+      kind: input('kind'),
+      quantity: Number(input('quantity')),
+      unitCents: amount ? Number(amount[1]) * 100 + Number((amount[2] ?? '').padEnd(2, '0')) : null,
+    };
+  });
+}
+
+function bindBudget(container, id, current) {
+  const section = container.querySelector('[data-budget-content]');
+  if (!section) return;
+
+  function bind() {
+    const form = section.querySelector('form');
+    if (!form) return;
+    const lines = form.querySelector('[data-budget-lines]');
+    const total = form.querySelector('[data-budget-total]');
+    const message = form.querySelector('[data-budget-message]');
+    const add = form.querySelector('[data-add-item]');
+    let busy = false;
+
+    function refreshTotal() {
+      const sum = readBudgetRows(lines).reduce((value, item) => value + (item.unitCents ?? 0) * item.quantity, 0);
+      total.textContent = budgetCurrency.format(sum / 100);
+      add.disabled = busy || lines.children.length >= 30;
+      for (const button of lines.querySelectorAll('[data-remove-item]')) button.disabled = busy || lines.children.length <= 1;
+    }
+
+    add.addEventListener('click', () => {
+      if (lines.children.length >= 30) return;
+      lines.insertAdjacentHTML('beforeend', budgetLine());
+      lines.lastElementChild.querySelector('input').focus();
+      refreshTotal();
+    });
+    lines.addEventListener('click', event => {
+      if (event.target.closest('[data-remove-item]') && lines.children.length > 1) {
+        event.target.closest('.budget-line').remove();
+        refreshTotal();
+      }
+    });
+    lines.addEventListener('input', refreshTotal);
+    refreshTotal();
+
+    async function work(action, ...args) {
+      if (busy) return;
+      busy = true;
+      const buttons = [...form.querySelectorAll('button')];
+      for (const button of buttons) button.disabled = true;
+      message.textContent = '';
+      try {
+        const result = await deskCall(action, id, ...args);
+        if (!current()) return;
+        if (result.budget?.approvedAt) {
+          section.innerHTML = budgetEditor(result.budget);
+        } else {
+          message.textContent = action === 'saveBudget'
+            ? 'Orçamento salvo. Atualize a publicação para disponibilizá-lo no portal.'
+            : result.publishedBudget ? 'O orçamento publicado aguarda aprovação.' : 'Nenhum orçamento publicado.';
+        }
+      } catch (error) {
+        if (current()) message.textContent = error.message;
+      } finally {
+        busy = false;
+        for (const button of buttons) button.disabled = false;
+        refreshTotal();
+      }
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const items = readBudgetRows(lines);
+      if (items.some(item => item.unitCents === null)) {
+        message.textContent = 'Informe o valor unitário de cada item, por exemplo 125,50.';
+        return;
+      }
+      void work('saveBudget', items);
+    });
+    form.querySelector('[data-budget-sync]').addEventListener('click', () => { void work('refreshBudget'); });
+  }
+
+  bind();
+}

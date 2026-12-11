@@ -1,5 +1,6 @@
 const { randomBytes } = require('node:crypto');
 const { createWhatsAppQueue, migrateWhatsApp } = require('./whatsapp.cjs');
+const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
@@ -84,7 +85,15 @@ function migrateServiceDesk(database) {
       published_at TEXT,
       selection TEXT
     ) STRICT;
-    UPDATE app_settings SET value = '7' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6');
+    CREATE TABLE IF NOT EXISTS order_budgets (
+      id INTEGER PRIMARY KEY,
+      order_id INTEGER NOT NULL REFERENCES service_orders(id),
+      revision TEXT NOT NULL UNIQUE,
+      items TEXT NOT NULL,
+      approved_at TEXT
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS order_budgets_by_order ON order_budgets(order_id, id);
+    UPDATE app_settings SET value = '8' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7');
     COMMIT;
   `);
 }
@@ -138,6 +147,7 @@ function transaction(database, work) {
 
 function createServiceDesk(database) {
   const whatsapp = createWhatsAppQueue(database);
+  const budgets = orderBudget(database);
   const statusInsert = database.prepare('INSERT INTO order_status_history (order_id, status) VALUES (?, ?)');
   const latestExitCheck = database.prepare(`
     SELECT checks, history.created_at FROM order_status_history AS history
@@ -163,6 +173,13 @@ function createServiceDesk(database) {
 
   return {
     dashboard: () => readDashboard(database),
+
+    saveBudget(id, items) {
+      if (!database.prepare('SELECT 1 FROM service_orders WHERE id = ?').get(identifier(id))) {
+        throw new Error('Ordem de serviço não encontrada.');
+      }
+      return budgets.save(id, items);
+    },
     whatsappHistory: id => whatsapp.history(identifier(id)),
 
     list() {
@@ -243,7 +260,7 @@ function createServiceDesk(database) {
       const photos = database.prepare('SELECT id, mime_type, bytes FROM order_photos WHERE order_id = ? ORDER BY id').all(id);
       const exit = latestExitCheck.get(id);
       return {
-        ...order, checklist: JSON.parse(order.checklist), history, photos, statuses,
+        ...order, checklist: JSON.parse(order.checklist), history, photos, statuses, budget: budgets.get(id),
         exitItems, releaseStatuses, whatsappHistory: whatsapp.history(id),
         exitCheck: exit?.checks ? { answers: JSON.parse(exit.checks), createdAt: exit.created_at } : null,
       };

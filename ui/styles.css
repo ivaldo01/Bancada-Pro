@@ -379,3 +379,16 @@ form label.consent-choice { display: flex; align-items: center; }
 .publication-photos input { width: auto; accent-color: var(--navy); }
 
 .publication-qr { max-width: 100%; height: auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+
+[data-budget-content] { margin-top: 10px; }
+[data-budget-lines] { display: grid; gap: 8px; }
+.budget-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(83px, .5fr) 64px minmax(92px, .6fr) auto; gap: 8px; align-items: end; padding-bottom: 8px; }
+.budget-line button { min-height: 38px; }
+[data-budget-form] .publication-actions { margin-top: 8px; }
+[data-budget-form] .primary-button { margin-top: 0; }
+.budget-approved { color: #175d3a; }
+.budget-approved-items { padding-left: 20px; font-size: 13px; }
+.kanban-detail .budget-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 680px) {
+  .budget-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,6 +1,63 @@
 const elements = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+let displayedBudget;
+const orderToken = /^\/os\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1];
+
+function showBudget(budget, example, orderStatus) {
+  displayedBudget = budget;
+  elements['budget-section'].hidden = !budget;
+  if (!budget) return;
+  elements['budget-items'].replaceChildren(...budget.items.map(row => {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = `${row.quantity} × ${row.description} · ${row.kind}`;
+    const value = document.createElement('strong');
+    value.textContent = money.format(row.quantity * row.unitCents / 100);
+    item.append(label, value);
+    return item;
+  }));
+  elements['budget-total'].textContent = money.format(budget.totalCents / 100);
+  const closed = orderStatus === 'Cancelada' || orderStatus === 'Entregue';
+  elements['approve-budget'].hidden = Boolean(budget.approvedAt || example || closed);
+  elements['budget-message'].textContent = budget.approvedAt
+    ? `Aprovado em ${dateTime.format(new Date(budget.approvedAt))}.`
+    : example ? 'A aprovação está disponível nas ordens publicadas.' : '';
+}
+
+async function approveBudget() {
+  const budget = displayedBudget;
+  if (!budget || budget.approvedAt || !orderToken) return;
+  if (!window.confirm(`Aprovar o orçamento de ${money.format(budget.totalCents / 100)}?`)) return;
+  const button = elements['approve-budget'];
+  button.disabled = true;
+  elements.refresh.disabled = true;
+  try {
+    const response = await fetch('/api/approve-budget', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: orderToken, revision: budget.revision }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 409 || response.status === 404) {
+      await loadOrder(true);
+      if (displayedBudget && !elements.order.hidden) {
+        elements['budget-message'].textContent = 'O orçamento mudou. Confira a versão atual antes de aprovar.';
+      }
+      return;
+    }
+    if (!response.ok) throw new Error('Aprovação indisponível.');
+    const data = await response.json();
+    showBudget(data.budget, false);
+  } catch {
+    elements['budget-message'].textContent = 'Não foi possível confirmar a aprovação. Atualize o acompanhamento antes de tentar novamente.';
+  } finally {
+    button.disabled = false;
+    elements.refresh.disabled = false;
+  }
+}
+
 function statusLabel(status) {
   return status === 'Pronta' ? 'Pronta para retirada' : status;
 }
@@ -49,6 +106,7 @@ function showOrder(order, example) {
     image.loading = 'lazy';
     return image;
   }));
+  showBudget(order.budget, example, order.status);
   elements.notice.hidden = true;
   elements.order.hidden = false;
 }
@@ -63,8 +121,7 @@ function showNotice(message, retry) {
 }
 
 async function loadOrder(refreshing = false) {
-  const token = /^\/os\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1];
-  if (!token) {
+  if (!orderToken) {
     showNotice('Link de acompanhamento indisponível. Solicite o link à assistência.', false);
     return;
   }
@@ -73,7 +130,7 @@ async function loadOrder(refreshing = false) {
   elements.refresh.disabled = true;
   elements['refresh-status'].textContent = refreshing ? 'Atualizando…' : '';
   try {
-    const response = await fetch(`/api/public-order?token=${encodeURIComponent(token)}`, {
+    const response = await fetch(`/api/public-order?token=${encodeURIComponent(orderToken)}`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
     });
@@ -94,6 +151,7 @@ async function loadOrder(refreshing = false) {
   }
 }
 
+elements['approve-budget'].addEventListener('click', () => { void approveBudget(); });
 elements.retry.addEventListener('click', () => { void loadOrder(); });
 elements.refresh.addEventListener('click', () => { void loadOrder(true); });
 void loadOrder();
