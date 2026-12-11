@@ -73,3 +73,10 @@ footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var
 
 .public-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 8px; }
 .public-photos img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: #f4f6f9; }
+
+.budget-items { list-style: none; padding: 0; margin: 0; }
+.budget-items li, .budget-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 13px; }
+.budget-items strong, .budget-total strong:last-child { white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
+.budget-total { margin-bottom: 10px; }
+#approve-budget { background: var(--gold); border-color: var(--gold); width: 100%; }
+#budget-message { color: var(--muted); }

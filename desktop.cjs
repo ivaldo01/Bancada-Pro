@@ -62,7 +62,7 @@ app.whenReady().then(() => {
 
   const desk = database && createServiceDesk(database);
   const publication = desk && createOrderPublication(database, desk.getOrder, portalClient(), compressPublicPhoto);
-  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'change']]) {
+  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'change'], ['refreshBudget', 'refreshBudget']]) {
     ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
       try {
@@ -114,7 +114,7 @@ app.whenReady().then(() => {
     void tick();
   }
 
-  for (const action of ['dashboard', 'whatsappHistory', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
+  for (const action of ['dashboard', 'whatsappHistory', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {

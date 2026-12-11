@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { maxPublicPhotos, validPublicPhoto } = require('./photo-policy.cjs');
+const { projectBudget } = require('./budget.cjs');
 const { redisCommand } = require('./redis.cjs');
 
 const statusValues = new Set([
@@ -51,10 +52,12 @@ function projectSnapshot(snapshot, now = Date.now()) {
 
   const photos = (Array.isArray(snapshot.photos) ? snapshot.photos : [])
     .slice(0, maxPublicPhotos).filter(validPublicPhoto);
+  const budget = projectBudget(snapshot.budget);
   const updateText = publicText(snapshot.publicUpdate?.text, 2000);
   return {
     orderCode, device, status, receivedAt, timeline,
     ...(photos.length ? { photos } : {}),
+    ...(budget ? { budget } : {}),
     customerLabel: publicText(snapshot.customerLabel, 100),
     dueDate: publicDate(snapshot.dueDate),
     publicUpdate: updateText ? {
