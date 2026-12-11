@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  cardFinance: () => ipcRenderer.invoke('desk:cardFinance'),
+  orderCardPayments: id => ipcRenderer.invoke('desk:orderCardPayments', id),
+  saveCardRate: input => ipcRenderer.invoke('desk:saveCardRate', input),
+  registerCardPayment: (id, input) => ipcRenderer.invoke('desk:registerCardPayment', id, input),
+  voidCardPayment: (id, paymentId, reason) => ipcRenderer.invoke('desk:voidCardPayment', id, paymentId, reason),
   saveBudget: (id, items) => ipcRenderer.invoke('desk:saveBudget', id, items),
   refreshBudget: id => ipcRenderer.invoke('desk:refreshBudget', id),
   portalQr: id => ipcRenderer.invoke('desk:portalQr', id),
