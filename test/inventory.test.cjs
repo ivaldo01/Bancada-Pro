@@ -23,7 +23,7 @@ test('normaliza o código, preserva o saldo ao editar e rejeita saídas abaixo d
   desk.savePart({ id, sku: 'tela-b', name: 'Tela revisada', minimum: 3 });
   assert.throws(() => desk.adjustStock({ partId: id, kind: 'exit', quantity: 5 }), /Saldo insuficiente/);
   const { parts, movements } = desk.inventory();
-  assert.deepEqual({ ...parts[0] }, { id, sku: 'TELA-B', name: 'Tela revisada', minimum: 3, balance: 4 });
+  assert.deepEqual({ ...parts[0] }, { id, sku: 'TELA-B', name: 'Tela revisada', minimum: 3, balance: 4, supplier_id: null, supplier: null });
   assert.deepEqual(movements.map(item => [item.delta, item.balance_after]), [[-2, 4], [6, 6]]);
 });
 
@@ -48,4 +48,50 @@ test('vincula o consumo à OS e estorna a mesma baixa apenas uma vez', t => {
   assert.deepEqual(desk.orderInventory(second).movements, []);
   desk.setStatus(first, 'Cancelada');
   assert.throws(() => desk.consumePart(first, { partId: id, quantity: 1 }), /Reabra a OS/);
+});
+
+test('cruza mínimo, saldo e pendências de OS e agrupa a cotação por fornecedor', t => {
+  const { desk, order } = fixture(t);
+  const supplierId = desk.saveSupplier({ name: 'Distribuidora', phone: '(11) 99999-0000' });
+  assert.throws(() => desk.saveSupplier({ name: 'distribuidora' }), /mesmo nome|esse nome/);
+  const first = desk.savePart({ sku: 'C1', name: 'Conector', minimum: 3, supplierId });
+  const second = desk.savePart({ sku: 'T1', name: 'Tela', minimum: 2, supplierId });
+  desk.savePart({ sku: 'B1', name: 'Bateria', minimum: 1 });
+  desk.adjustStock({ partId: first, kind: 'entry', quantity: 4 });
+  const waiting = order();
+  const another = order();
+  const diagnosed = order();
+  desk.setStatus(waiting, 'Aguardando peça');
+  desk.setStatus(another, 'Aguardando peça');
+  desk.setPartNeed(waiting, { partId: first, quantity: 2 });
+  desk.setPartNeed(another, { partId: first, quantity: 3 });
+  desk.setPartNeed(diagnosed, { partId: first, quantity: 99 });
+
+  const purchases = desk.inventory().purchases;
+  assert.deepEqual(purchases.map(group => [group.id, group.items.map(item => [item.sku, item.waiting, item.suggested])]), [
+    [supplierId, [['C1', 5, 4], ['T1', 0, 2]]],
+    [null, [['B1', 0, 1]]],
+  ]);
+  const message = desk.purchaseMessage(supplierId);
+  assert.equal(message.phone, '5511999990000');
+  assert.match(message.text, /4 × Conector \(C1\)/);
+  assert.match(message.text, /2 × Tela \(T1\)/);
+  assert.doesNotMatch(message.text, /Bateria|Cliente|OS-/);
+  desk.adjustStock({ partId: second, kind: 'entry', quantity: 3 });
+  assert.doesNotMatch(desk.purchaseMessage(supplierId).text, /Tela/);
+});
+
+test('a baixa reduz pendências da OS e o estorno repõe apenas as unidades atendidas', t => {
+  const { desk, order } = fixture(t);
+  const id = desk.savePart({ sku: 'CON', name: 'Conector', minimum: 0 });
+  desk.adjustStock({ partId: id, kind: 'entry', quantity: 6 });
+  const service = order();
+  desk.setPartNeed(service, { partId: id, quantity: 2 });
+  const movement = desk.consumePart(service, { partId: id, quantity: 3 });
+  assert.equal(desk.orderInventory(service).needs.length, 0);
+  desk.reverseConsumption(service, movement);
+  desk.reverseConsumption(service, movement);
+  assert.equal(desk.orderInventory(service).needs[0].quantity, 2);
+  desk.setPartNeed(service, { partId: id, quantity: 0 });
+  assert.equal(desk.orderInventory(service).needs.length, 0);
 });

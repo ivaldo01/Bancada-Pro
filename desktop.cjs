@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell } = require('electron');
 const QRCode = require('qrcode');
 const { renderWhatsAppReceipt } = require('./whatsapp-receipt.cjs');
 const { writeFile } = require('node:fs/promises');
@@ -144,7 +144,28 @@ app.whenReady().then(() => {
     void tick();
   }
 
-  for (const action of ['dashboard', 'whatsappHistory', 'inventory', 'savePart', 'adjustStock', 'orderInventory', 'consumePart', 'reverseConsumption', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
+  ipcMain.handle('desk:purchaseMessage', async (_event, supplierId, action) => {
+    if (!desk) return { error: 'Banco de dados local indisponível.' };
+    try {
+      const { phone, text } = desk.purchaseMessage(supplierId);
+      if (action === 'copy') {
+        clipboard.writeText(text);
+      } else if (action === 'whatsapp') {
+        if (!/^[1-9][0-9]{7,14}$/.test(phone ?? '')) throw new Error('Cadastre o WhatsApp deste fornecedor.');
+        const url = new URL(`https://wa.me/${phone}`);
+        url.searchParams.set('text', text);
+        if (url.href.length > 8_000) throw new Error('A lista é longa. Use Copiar lista no lugar do link.');
+        await shell.openExternal(url.href);
+      } else {
+        throw new Error('Ação inválida.');
+      }
+      return { value: true };
+    } catch (error) {
+      return { error: error.message };
+    }
+  });
+
+  for (const action of ['dashboard', 'whatsappHistory', 'inventory', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {

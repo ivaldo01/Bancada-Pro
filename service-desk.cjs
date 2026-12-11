@@ -5,7 +5,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
+const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
   ['microphone', 'Microfone testado'],
@@ -98,7 +98,7 @@ function migrateServiceDesk(database) {
   migrateWhatsApp(database);
   migrateInventory(database);
   database.exec(`
-    UPDATE app_settings SET value = '13' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12');
+    UPDATE app_settings SET value = '14' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13');
     COMMIT;
   `);
 }

@@ -2,6 +2,7 @@ const kanbanTones = {
   Recebida: 'received',
   'Em diagnóstico': 'diagnosis',
   'Aguardando aprovação': 'approval',
+  'Aguardando peça': 'parts',
   'Em reparo': 'repair',
   Pronta: 'ready',
   Entregue: 'closed',
