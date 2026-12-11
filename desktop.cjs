@@ -1,10 +1,12 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
 const { writeFile } = require('node:fs/promises');
+const { createWhatsAppQueue, metaSender } = require('./whatsapp.cjs');
 const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 
 let database;
+let whatsappTimer;
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -41,8 +43,27 @@ app.whenReady().then(() => {
   });
 
   const desk = database && createServiceDesk(database);
+  const sender = metaSender();
+  ipcMain.handle('desk:whatsappStatus', () => ({ value: { configured: Boolean(desk && sender) } }));
+  if (desk && sender) {
+    const queue = createWhatsAppQueue(database);
+    let processing = false;
+    const tick = async () => {
+      if (processing || !net.online) return;
+      processing = true;
+      try {
+        await queue.deliverOne(sender);
+      } catch {
+        if (whatsappTimer) console.error('Falha ao processar a fila do WhatsApp.');
+      } finally {
+        processing = false;
+      }
+    };
+    whatsappTimer = setInterval(tick, 5_000);
+    void tick();
+  }
 
-  for (const action of ['dashboard', 'list', 'addCustomer', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
+  for (const action of ['dashboard', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {
@@ -77,4 +98,8 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
-app.on('will-quit', () => database?.close());
+app.on('will-quit', () => {
+  clearInterval(whatsappTimer);
+  whatsappTimer = undefined;
+  database?.close();
+});

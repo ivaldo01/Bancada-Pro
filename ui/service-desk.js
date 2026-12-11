@@ -43,12 +43,24 @@ function table(title, items, columns, empty) {
 }
 
 function customerPage({ customers }) {
-  return form('Novo cliente', 'addCustomer', [
+  const register = form('Novo cliente', 'addCustomer', [
     textInput('Nome', 'name', 120, { required: true }),
     textInput('Telefone', 'phone', 40, { type: 'tel' }),
-  ].join(''), 'Cadastrar cliente') + table('Clientes cadastrados', customers, [
+    '<label class="full-width consent-choice"><input type="checkbox" name="whatsappConsent"> Cliente autorizou notificações da OS pelo WhatsApp</label>',
+  ].join(''), 'Cadastrar cliente');
+
+  const preferences = customers.length ? form('Preferências de WhatsApp', 'setWhatsAppConsent', `
+    <label>Cliente<select name="customerId" required>${option('', 'Selecione o cliente')}
+    ${customers.map(customer => option(customer.id, `${customer.name} · ${customer.phone || 'Sem telefone'}`)).join('')}</select></label>
+    <label>Autorização<select name="enabled" required>
+      ${option('', 'Selecione')}${option('yes', 'Autorizado pelo cliente')}${option('no', 'Revogar autorização')}
+    </select></label>
+  `, 'Salvar preferência') : '';
+
+  return register + table('Clientes cadastrados', customers, [
     ['Nome', row => escapeHtml(row.name)], ['Telefone', row => escapeHtml(row.phone || '—')],
-  ], 'Nenhum cliente cadastrado.');
+    ['WhatsApp', row => row.whatsapp_enabled ? 'Autorizado' : 'Sem autorização'],
+  ], 'Nenhum cliente cadastrado.') + preferences;
 }
 
 function devicePage({ customers, devices }) {
@@ -163,6 +175,11 @@ function recordedExitCheck(order) {
   </section>`;
 }
 
+const whatsappStates = {
+  queued: 'Na fila', sending: 'Enviando', accepted: 'Aceita pela Meta',
+  failed: 'Falha no envio', uncertain: 'Envio não confirmado', canceled: 'Cancelada',
+};
+
 function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   const photos = order.photos.map(({ mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
@@ -202,6 +219,11 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${table('Histórico de status', order.history, [
       ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
     ], 'Sem alterações registradas.')}
+    ${!readOnly && order.whatsappHistory.length ? table('Notificações pelo WhatsApp', order.whatsappHistory, [
+      ['Evento', row => escapeHtml(row.status)],
+      ['Situação', row => escapeHtml(whatsappStates[row.state])],
+      ['Data da OS', row => dateTime.format(new Date(row.created_at))],
+    ], '') : ''}
     <section class="card desk-card"><h2>Fotos de entrada</h2>
     ${photos ? `<div class="intake-photos">${photos}</div>` : '<p>Nenhuma foto anexada.</p>'}</section>
   `;
@@ -296,6 +318,10 @@ async function submitDesk(event, editor, data, id, current) {
       await deskCall(action, id, values.status, answers);
     } else if (action === 'updateSchedule') {
       await deskCall(action, id, values);
+    } else if (action === 'addCustomer') {
+      await deskCall(action, { ...values, whatsappConsent: formData.has('whatsappConsent') });
+    } else if (action === 'setWhatsAppConsent') {
+      await deskCall(action, Number(values.customerId), values.enabled === 'yes');
     } else if (action === 'addDevice') {
       await deskCall(action, { ...values, customerId: Number(values.customerId) });
     } else {
@@ -307,7 +333,7 @@ async function submitDesk(event, editor, data, id, current) {
       deskFeedback = 'Ordem de serviço aberta.';
       location.hash = `ordens/${result}`;
     } else {
-      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.' }[action];
+      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.', setWhatsAppConsent: 'Preferência de WhatsApp salva.' }[action];
       render();
     }
   } catch (error) {

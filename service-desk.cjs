@@ -1,4 +1,5 @@
 const { randomBytes } = require('node:crypto');
+const { createWhatsAppQueue, migrateWhatsApp } = require('./whatsapp.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
@@ -73,7 +74,10 @@ function migrateServiceDesk(database) {
       technician TEXT NOT NULL,
       due_date TEXT NOT NULL
     ) STRICT;
-    UPDATE app_settings SET value = '4' WHERE key = 'schema_version' IN ('1', '2', '3');
+  `);
+  migrateWhatsApp(database);
+  database.exec(`
+    UPDATE app_settings SET value = '5' WHERE key = 'schema_version' IN ('1', '2', '3', '4');
     COMMIT;
   `);
 }
@@ -126,6 +130,7 @@ function transaction(database, work) {
 }
 
 function createServiceDesk(database) {
+  const whatsapp = createWhatsAppQueue(database);
   const statusInsert = database.prepare('INSERT INTO order_status_history (order_id, status) VALUES (?, ?)');
   const latestExitCheck = database.prepare(`
     SELECT checks, history.created_at FROM order_status_history AS history
@@ -154,7 +159,11 @@ function createServiceDesk(database) {
 
     list() {
       return {
-        customers: database.prepare('SELECT * FROM customers ORDER BY name, id').all(),
+        customers: database.prepare(`
+          SELECT customers.*, consent.customer_id IS NOT NULL AS whatsapp_enabled
+          FROM customers LEFT JOIN whatsapp_consent AS consent ON consent.customer_id = customers.id
+          ORDER BY name, id
+        `).all(),
         devices: database.prepare(`
           SELECT devices.*, customers.name AS customer FROM devices
           JOIN customers ON customers.id = devices.customer_id ORDER BY devices.model, devices.id
@@ -165,9 +174,18 @@ function createServiceDesk(database) {
     },
 
     addCustomer(input) {
-      return database.prepare('INSERT INTO customers (name, phone) VALUES (?, ?)').run(
-        field(input.name, 'o nome', 120, true), field(input.phone, 'o telefone', 40),
-      ).lastInsertRowid;
+      return transaction(database, () => {
+        const { lastInsertRowid } = database.prepare('INSERT INTO customers (name, phone) VALUES (?, ?)').run(
+          field(input.name, 'o nome', 120, true), field(input.phone, 'o telefone', 40),
+        );
+        if (input.whatsappConsent === true) whatsapp.setConsent(lastInsertRowid, true);
+        return lastInsertRowid;
+      });
+    },
+
+    setWhatsAppConsent(id, enabled) {
+      if (typeof enabled !== 'boolean') throw new Error('Selecione a preferência do WhatsApp.');
+      transaction(database, () => whatsapp.setConsent(identifier(id), enabled));
     },
 
     addDevice(input) {
@@ -203,7 +221,7 @@ function createServiceDesk(database) {
           VALUES (?, ?, ?, ?, ?, ?, ?)
         `).run(device.customer_id, input.deviceId, reportedIssue, intakeNotes,
           JSON.stringify([...new Set(input.checklist)]), statuses[0], randomBytes(24).toString('base64url'));
-        statusInsert.run(id, statuses[0]);
+        whatsapp.enqueue(statusInsert.run(id, statuses[0]).lastInsertRowid);
         if (schedule.some(Boolean)) saveSchedule.run(id, ...schedule);
         for (const photo of photos) photoInsert.run(id, photo.type, photo.bytes);
         return id;
@@ -218,7 +236,7 @@ function createServiceDesk(database) {
       const exit = latestExitCheck.get(id);
       return {
         ...order, checklist: JSON.parse(order.checklist), history, photos, statuses,
-        exitItems, releaseStatuses,
+        exitItems, releaseStatuses, whatsappHistory: whatsapp.history(id),
         exitCheck: exit?.checks ? { answers: JSON.parse(exit.checks), createdAt: exit.created_at } : null,
       };
     },
@@ -261,6 +279,7 @@ function createServiceDesk(database) {
         database.prepare('UPDATE service_orders SET status = ? WHERE id = ?').run(status, id);
         const { lastInsertRowid } = statusInsert.run(id, status);
         if (completedCheck) exitInsert.run(lastInsertRowid, completedCheck);
+        if (current.status !== status) whatsapp.enqueue(lastInsertRowid);
       });
     },
   };

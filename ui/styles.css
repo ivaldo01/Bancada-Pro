@@ -352,3 +352,6 @@ form .intake-item { cursor: pointer; }
 
 .activity-frame { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 .activity-axis { display: flex; flex-direction: column; justify-content: space-between; align-items: end; height: 148px; color: var(--muted); font-size: 10px; }
+
+form label.consent-choice { display: flex; align-items: center; }
+.consent-choice input { width: auto; accent-color: var(--navy); }
