@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { maxPublicPhotos, validPublicPhoto } = require('./photo-policy.cjs');
 const { redisCommand } = require('./redis.cjs');
 
 const statusValues = new Set([
@@ -48,9 +49,12 @@ function projectSnapshot(snapshot, now = Date.now()) {
     .sort((first, second) => first.at.localeCompare(second.at))
     .slice(-80);
 
+  const photos = (Array.isArray(snapshot.photos) ? snapshot.photos : [])
+    .slice(0, maxPublicPhotos).filter(validPublicPhoto);
   const updateText = publicText(snapshot.publicUpdate?.text, 2000);
   return {
     orderCode, device, status, receivedAt, timeline,
+    ...(photos.length ? { photos } : {}),
     customerLabel: publicText(snapshot.customerLabel, 100),
     dueDate: publicDate(snapshot.dueDate),
     publicUpdate: updateText ? {
@@ -65,7 +69,7 @@ async function readPublishedOrder(key) {
   const { UPSTASH_REDIS_REST_URL: rawUrl, UPSTASH_REDIS_REST_TOKEN: token } = process.env;
   const result = await redisCommand(rawUrl, token, ['GET', key]);
   if (result !== null && typeof result !== 'string') throw new Error('Resposta inválida do armazenamento.');
-  return result === null ? null : JSON.parse(result);
+  return result === null || result === 'revoked' ? null : JSON.parse(result);
 }
 
 function createPublicOrderHandler(read = readPublishedOrder) {

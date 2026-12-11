@@ -40,6 +40,15 @@ function showOrder(order, example) {
   elements['update-byline'].hidden = !byline;
   elements['update-text'].textContent = update?.text ?? '';
   elements['technician-update'].hidden = !update;
+  const photos = order.photos ?? [];
+  elements['photo-section'].hidden = photos.length === 0;
+  elements['public-photos'].replaceChildren(...photos.map((encoded, index) => {
+    const image = document.createElement('img');
+    image.src = `data:image/jpeg;base64,${encoded}`;
+    image.alt = `Foto do atendimento ${index + 1}`;
+    image.loading = 'lazy';
+    return image;
+  }));
   elements.notice.hidden = true;
   elements.order.hidden = false;
 }

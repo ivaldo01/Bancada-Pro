@@ -1,13 +1,29 @@
-const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, net } = require('electron');
 const { writeFile } = require('node:fs/promises');
 const { createWhatsAppQueue, metaSender } = require('./whatsapp.cjs');
 const { receiptsClient } = require('./whatsapp-receipts.cjs');
+const { createOrderPublication, portalClient } = require('./order-publication.cjs');
+const { maxPublicPhotoBytes } = require('./portal/photo-policy.cjs');
 const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 
 let database;
 let whatsappTimer;
+
+function compressPublicPhoto(bytes) {
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+  if (image.isEmpty()) throw new Error('Uma das fotos selecionadas não pôde ser lida.');
+  const { width, height } = image.getSize();
+  const dimension = width >= height ? 'width' : 'height';
+  const longest = Math.max(width, height);
+  for (const limit of [800, 560, 360]) {
+    const resized = longest > limit ? image.resize({ [dimension]: limit, quality: 'good' }) : image;
+    const jpeg = resized.toJPEG(72);
+    if (jpeg.length && jpeg.length <= maxPublicPhotoBytes) return jpeg.toString('base64');
+  }
+  throw new Error('Uma das fotos selecionadas é grande demais para o portal.');
+}
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -44,6 +60,20 @@ app.whenReady().then(() => {
   });
 
   const desk = database && createServiceDesk(database);
+  const publication = desk && createOrderPublication(database, desk.getOrder, portalClient(), compressPublicPhoto);
+  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'change']]) {
+    ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
+      if (!publication) return { error: 'Banco de dados local indisponível.' };
+      try {
+        return { value: await publication[method](...args) };
+      } catch (error) {
+        return { error: error.code || error instanceof TypeError
+          ? 'Não foi possível confirmar a alteração no portal.'
+          : error.message };
+      }
+    });
+  }
+
   const sender = metaSender();
   const readReceipts = receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({

@@ -182,10 +182,10 @@ const whatsappStates = {
 };
 
 function detailPage(order, { inBoard = false, readOnly = false } = {}) {
-  const photos = order.photos.map(({ mime_type: type, bytes }, index) => {
+  const photos = order.photos.map(({ id, mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     photoUrls.push(url);
-    return `<img src="${url}" alt="Foto de entrada ${index + 1}">`;
+    return `<img src="${url}" alt="Foto de entrada ${index + 1}" data-order-photo="${id}">`;
   }).join('');
 
   return `
@@ -216,6 +216,9 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
         .map(status => option(status, status === 'Pronta' ? 'Pronta para retirada' : status, status === order.status)).join('')}</select></label>
       ${exitFields(order)}
     `, 'Atualizar status')}
+    ${!readOnly ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
+      <div data-publication-settings><p>Consultando publicação…</p></div>
+    </details>` : ''}
     ${recordedExitCheck(order)}
     ${table('Histórico de status', order.history, [
       ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
@@ -264,6 +267,111 @@ async function renderDesk(route, id, current, feedback) {
   }
 }
 
+function bindOrderPublication(container, id, current) {
+  const section = container.querySelector('[data-publication-settings]');
+  if (!section) return;
+
+  function paint(details, feedback = '') {
+    const selection = details.selection ?? { note: '', includeName: false, photoIds: [] };
+    const photos = [...container.querySelectorAll('[data-order-photo]')];
+    section.innerHTML = `
+      <p>${details.publishedAt ? `Última publicação confirmada em ${dateTime.format(new Date(details.publishedAt))}.` : 'Nenhuma publicação confirmada.'}</p>
+      ${details.url ? `<label class="publication-url">Link do cliente
+        <input type="url" readonly value="${escapeHtml(details.url)}" data-publication-url>
+      </label><button class="primary-button" type="button" data-copy-portal>Copiar link</button>` : ''}
+      ${details.configured ? `<form data-publication-form>
+        <p>O portal mostra aparelho, código da OS, status, previsão e linha do tempo. Escolha o que mais deseja publicar.</p>
+        <label>Nota pública<textarea name="note" maxlength="2000" rows="3">${escapeHtml(selection.note)}</textarea></label>
+        <label class="consent-choice"><input type="checkbox" name="includeName"${selection.includeName ? ' checked' : ''}> Mostrar primeiro nome do cliente</label>
+        ${photos.length ? `<fieldset><legend>Fotos públicas</legend><div class="publication-photos">
+          ${photos.map(photo => `<label><img src="${escapeHtml(photo.src)}" alt="">
+            <span><input type="checkbox" name="photos" value="${escapeHtml(photo.dataset.orderPhoto)}"
+              ${selection.photoIds.includes(Number(photo.dataset.orderPhoto)) ? 'checked' : ''}> ${escapeHtml(photo.alt)}</span>
+          </label>`).join('')}
+        </div></fieldset>` : ''}
+        <div class="publication-actions">
+          <button class="primary-button" type="submit">${details.publishedAt ? 'Atualizar publicação' : 'Publicar no portal'}</button>
+          ${details.canRevoke ? '<button class="publication-revoke" type="button" data-revoke-portal>Revogar link atual</button>' : ''}
+        </div>
+      </form>` : `<p>${details.differentHub
+        ? 'Configure o hub original da OS para atualizar ou revogar o link.'
+        : 'Configure o endereço e a credencial do portal para publicar.'}</p>`}
+      <p class="form-message" role="status" data-publication-feedback>${escapeHtml(feedback)}</p>`;
+
+    const status = section.querySelector('[data-publication-feedback]');
+    section.querySelector('[data-copy-portal]')?.addEventListener('click', async () => {
+      const input = section.querySelector('[data-publication-url]');
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = 'Link copiado.';
+      } catch {
+        input.select();
+        status.textContent = 'Link selecionado. Use Ctrl+C para copiar.';
+      }
+    });
+
+    const form = section.querySelector('[data-publication-form]');
+    if (!form) return;
+
+    async function submit(input) {
+      const buttons = form.querySelectorAll('button');
+      for (const button of buttons) button.disabled = true;
+      status.textContent = 'Aguardando confirmação do portal…';
+      try {
+        const updated = await deskCall('changePortal', id, input);
+        if (current()) paint(updated, input === null ? 'Link revogado.' : 'Publicação confirmada.');
+      } catch (error) {
+        if (current()) {
+          status.textContent = error.message;
+          // A timed-out first publication can still have reached the hub.
+          // Preserve the form while offering revocation on the reserved token.
+          const state = await deskCall('portalDetails', id).catch(() => null);
+          if (current() && state?.canRevoke && !form.querySelector('[data-revoke-portal]')) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'publication-revoke';
+            button.dataset.revokePortal = '';
+            button.textContent = 'Revogar link atual';
+            button.addEventListener('click', confirmRevocation);
+            form.querySelector('.publication-actions').append(button);
+          }
+        }
+      } finally {
+        for (const button of buttons) button.disabled = false;
+      }
+    }
+
+    function confirmRevocation() {
+      if (window.confirm('Revogar o link atual? O cliente precisará de um novo link para voltar a acompanhar a OS.')) {
+        void submit(null);
+      }
+    }
+
+    form.querySelector('[data-revoke-portal]')?.addEventListener('click', confirmRevocation);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const data = new FormData(form);
+      void submit({
+        note: data.get('note'), includeName: data.has('includeName'), photoIds: data.getAll('photos').map(Number),
+      });
+    });
+  }
+
+  const details = section.closest('details');
+  let loaded = false;
+  details.addEventListener('toggle', async () => {
+    if (!details.open || loaded) return;
+    loaded = true;
+    try {
+      const data = await deskCall('portalDetails', id);
+      if (current()) paint(data);
+    } catch (error) {
+      loaded = false;
+      if (current()) section.textContent = error.message;
+    }
+  });
+}
+
 function bindWhatsAppHistory(container, id, current) {
   const button = container.querySelector('[data-whatsapp-refresh]');
   if (!button) return;
@@ -294,6 +402,7 @@ function bindWhatsAppHistory(container, id, current) {
 
 function bindDeskActions(container, data, id, current) {
   bindWhatsAppHistory(container, id, current);
+  bindOrderPublication(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
     const exit = editor.querySelector('.exit-fields');
     if (exit) {

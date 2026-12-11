@@ -365,3 +365,15 @@ form .intake-item { cursor: pointer; }
 
 form label.consent-choice { display: flex; align-items: center; }
 .consent-choice input { width: auto; accent-color: var(--navy); }
+
+.portal-publication summary { cursor: pointer; font-size: 16px; font-weight: 750; }
+.portal-publication [data-publication-settings] { display: grid; gap: 9px; margin-top: 12px; }
+.portal-publication form { display: grid; gap: 10px; }
+.portal-publication .primary-button { margin: 0; justify-self: start; }
+.publication-url { display: grid; gap: 5px; font-size: 12px; font-weight: 700; }
+.publication-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.publication-revoke { padding: 7px 9px; background: white; color: #8d2430; border: 1px solid #dda5ac; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 750; }
+.publication-revoke:disabled { opacity: .6; cursor: progress; }
+.publication-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+.publication-photos img { width: 100%; height: 76px; object-fit: contain; border-radius: 6px; background: #f4f6f9; }
+.publication-photos input { width: auto; accent-color: var(--navy); }
