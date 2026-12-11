@@ -29,6 +29,8 @@ Para marcar uma OS como **Pronta para retirada**, confira cada item do checklist
 
 Ao abrir ou editar uma OS, informe o técnico responsável e a previsão de entrega quando disponíveis. No Kanban, selecione um técnico para filtrar as ordens. O indicador de prazo usa dias corridos pela data local da estação e acompanha ordens ativas até ficarem prontas para retirada.
 
+O **Dashboard** apresenta as ordens ativas, as que aguardam aprovação, as prontas para retirada e a proporção de ordens ativas com previsão que estão no prazo. O gráfico agrupa entradas e primeiras conclusões nos últimos 7, 30 ou 90 dias. Uma OS entra como concluída quando fica pronta pela primeira vez. A lista permite pesquisar nas 12 últimas ordens.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
