@@ -38,7 +38,8 @@ function migrateWhatsApp(database) {
       state TEXT NOT NULL DEFAULT 'queued',
       attempts INTEGER NOT NULL DEFAULT 0,
       available_at INTEGER NOT NULL DEFAULT 0,
-      provider_id TEXT
+      provider_id TEXT,
+      payload_kind TEXT
     ) STRICT;
   `);
   if (legacy) {
@@ -63,11 +64,16 @@ function migrateWhatsApp(database) {
       `);
     }
     database.exec('DROP TABLE whatsapp_outbox_legacy');
-  } else if (columns.length && !columns.some(column => column.name === 'publication_revision')) {
-    database.exec(`
-      ALTER TABLE whatsapp_outbox ADD COLUMN publication_revision TEXT;
-      ALTER TABLE whatsapp_outbox ADD COLUMN public_summary TEXT;
-    `);
+  } else if (columns.length) {
+    if (!columns.some(column => column.name === 'publication_revision')) {
+      database.exec(`
+        ALTER TABLE whatsapp_outbox ADD COLUMN publication_revision TEXT;
+        ALTER TABLE whatsapp_outbox ADD COLUMN public_summary TEXT;
+      `);
+    }
+    if (!columns.some(column => column.name === 'payload_kind')) {
+      database.exec('ALTER TABLE whatsapp_outbox ADD COLUMN payload_kind TEXT');
+    }
   }
   database.exec(`
     CREATE INDEX IF NOT EXISTS whatsapp_outbox_pending ON whatsapp_outbox(state, available_at);
@@ -170,11 +176,13 @@ function createWhatsAppQueue(database) {
 
     history(orderId) {
       return database.prepare(`
-        SELECT messages.created_at, CASE messages.kind
-          WHEN 'portal' THEN CASE WHEN messages.publication_revision IS NOT NULL
-            THEN 'Atualização pública da OS' ELSE 'Link de acompanhamento' END
-          WHEN 'budget_available' THEN 'Orçamento disponível'
-          WHEN 'budget_approved' THEN 'Orçamento aprovado'
+        SELECT messages.created_at, CASE
+          WHEN messages.payload_kind = 'receipt' THEN 'Comprovante de entrada'
+          WHEN messages.payload_kind = 'pickup' THEN 'Aviso de retirada'
+          WHEN messages.kind = 'portal' AND messages.publication_revision IS NOT NULL THEN 'Atualização pública da OS'
+          WHEN messages.kind = 'portal' THEN 'Link de acompanhamento'
+          WHEN messages.kind = 'budget_available' THEN 'Orçamento disponível'
+          WHEN messages.kind = 'budget_approved' THEN 'Orçamento aprovado'
           ELSE history.status END AS status, messages.state
         FROM whatsapp_outbox AS messages
         LEFT JOIN order_status_history AS history ON history.id = messages.history_id
@@ -244,7 +252,10 @@ function createWhatsAppQueue(database) {
       if (!job) return false;
 
       const event = database.prepare(`
-        SELECT orders.id AS orderId, history.status, consent.phone AS authorizedPhone,
+        SELECT orders.id AS orderId, history.status, orders.status AS currentStatus, consent.phone AS authorizedPhone,
+               orders.created_at AS receivedAt, devices.category, devices.model,
+               history.id = (SELECT min(entry.id) FROM order_status_history AS entry WHERE entry.order_id = orders.id) AS intake,
+               history.id = (SELECT max(entry.id) FROM order_status_history AS entry WHERE entry.order_id = orders.id) AS latest,
                messages.link_token AS portalToken, messages.portal_origin AS portalOrigin,
                messages.kind, messages.budget_revision AS budgetRevision, messages.total_cents AS totalCents,
                json_extract(publication.selection, '$.budgetRevision') AS publishedRevision,
@@ -253,6 +264,7 @@ function createWhatsAppQueue(database) {
                orders.tracking_token AS currentToken, publication.published_at AS publishedAt
         FROM whatsapp_outbox AS messages
         JOIN service_orders AS orders ON orders.id = messages.order_id
+        JOIN devices ON devices.id = orders.device_id
         LEFT JOIN order_status_history AS history ON history.id = messages.history_id
         LEFT JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
         LEFT JOIN order_portal_publication AS publication ON publication.order_id = orders.id
@@ -262,27 +274,39 @@ function createWhatsAppQueue(database) {
       const validLink = !event.portalToken || (event.portalToken === event.currentToken && event.publishedAt);
       const validBudget = event.kind !== 'budget_available' || event.budgetRevision === event.publishedRevision;
       const validUpdate = !event.updateRevision || (event.updateRevision === event.currentUpdateRevision && event.publicSummary);
-      const result = validLink && validBudget && validUpdate && event.authorizedPhone === job.recipient
+      const currentPickup = event.status !== 'Pronta' || (event.latest && event.currentStatus === 'Pronta');
+      const stillAuthorized = () => database.prepare(`
+        SELECT consent.phone FROM service_orders AS orders
+        JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
+        WHERE orders.id = ?
+      `).get(event.orderId)?.phone === job.recipient;
+      const result = validLink && validBudget && validUpdate && currentPickup && event.authorizedPhone === job.recipient
         ? await send({
           orderId: event.orderId, status: event.status, recipient: job.recipient,
           portalToken: event.portalToken, portalOrigin: event.portalOrigin, kind: event.kind, totalCents: event.totalCents,
-          publicSummary: event.publicSummary,
+          publicSummary: event.publicSummary, stillAuthorized,
+          intakeReceipt: event.intake && event.status === 'Recebida'
+            ? { category: event.category, model: event.model, receivedAt: event.receivedAt }
+            : null,
         }).catch(() => ({ state: 'uncertain' }))
         : { state: 'canceled' };
       let state = result.state;
       const nextAttempt = now + Math.min(60 * 60_000, 30_000 * 2 ** job.attempts);
       if (state === 'retry') state = job.attempts < 8 ? 'queued' : 'failed';
       database.prepare(`
-        UPDATE whatsapp_outbox SET state = $state, provider_id = $provider, available_at = $available,
+        UPDATE whatsapp_outbox SET state = $state, provider_id = $provider, available_at = $available, payload_kind = $payload,
           public_summary = CASE WHEN $state = 'queued' THEN public_summary ELSE NULL END
         WHERE id = $id AND state = 'sending'
-      `).run({ state, provider: result.providerId ?? null, available: state === 'queued' ? nextAttempt : now, id: job.id });
+      `).run({
+        state, provider: result.providerId ?? null, available: state === 'queued' ? nextAttempt : now,
+        payload: result.payloadKind ?? null, id: job.id,
+      });
       return true;
     },
   };
 }
 
-function metaSender(env = process.env, request = fetch) {
+function metaSender(env = process.env, request = fetch, renderReceipt) {
   const phoneId = env.WHATSAPP_PHONE_NUMBER_ID;
   const accessToken = env.WHATSAPP_ACCESS_TOKEN;
   const version = env.WHATSAPP_GRAPH_VERSION;
@@ -290,6 +314,8 @@ function metaSender(env = process.env, request = fetch) {
   if (!/^\d+$/.test(phoneId ?? '') || !accessToken || !/^v\d+\.\d+$/.test(version ?? '')
       || !/^[a-z0-9_]+$/.test(template ?? '')) return null;
 
+  const pickupTemplate = env.WHATSAPP_PICKUP_TEMPLATE;
+  const receiptTemplate = env.WHATSAPP_RECEIPT_TEMPLATE;
   const portalTemplate = env.WHATSAPP_PORTAL_TEMPLATE;
   const updateTemplate = env.WHATSAPP_PUBLIC_UPDATE_TEMPLATE;
   const budgetTemplate = env.WHATSAPP_BUDGET_TEMPLATE;
@@ -303,26 +329,65 @@ function metaSender(env = process.env, request = fetch) {
     // Non-link templates can still be sent.
   }
 
+  const receiptConfigured = validTemplate(receiptTemplate) && typeof renderReceipt === 'function';
+  const pickupConfigured = validTemplate(pickupTemplate);
+  const endpoint = `https://graph.facebook.com/${version}/${phoneId}`;
+
+  async function uploadReceipt(receipt, code) {
+    const pdf = await renderReceipt({ ...receipt, code });
+    const filename = `Comprovante-${code}.pdf`;
+    const form = new FormData();
+    form.set('messaging_product', 'whatsapp');
+    form.set('type', 'application/pdf');
+    form.set('file', new Blob([pdf], { type: 'application/pdf' }), filename);
+    const response = await request(`${endpoint}/media`, {
+      method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
+      body: form, redirect: 'error', signal: AbortSignal.timeout(12_000),
+    });
+    if (response.status === 429 || response.status === 401 || response.status === 403 || response.status >= 500) {
+      return { state: 'retry' };
+    }
+    if (!response.ok) return { state: 'failed' };
+    const { id } = await response.json();
+    return typeof id === 'string' && id ? { document: { id, filename } } : { state: 'failed' };
+  }
+
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents, publicSummary }) => {
+  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents, publicSummary, intakeReceipt, stillAuthorized }) => {
     const code = `OS-${String(orderId).padStart(6, '0')}`;
     const label = status === 'Pronta' ? 'Pronta para retirada' : status;
     const budget = kind === 'budget_available' || kind === 'budget_approved';
     if (budget && (!Number.isSafeInteger(totalCents) || totalCents <= 0)) return { state: 'failed' };
 
+    const receipt = Boolean(receiptConfigured && intakeReceipt && kind === 'status');
+    const pickup = pickupConfigured && kind === 'status' && status === 'Pronta';
     const name = kind === 'budget_approved' ? approvalTemplate : kind === 'budget_available'
-      ? budgetTemplate : publicSummary ? updateTemplate : portalToken ? portalTemplate : template;
+      ? budgetTemplate : publicSummary ? updateTemplate : portalToken ? portalTemplate
+        : receipt ? receiptTemplate : pickup ? pickupTemplate : template;
     if (!validTemplate(name) || (portalToken && (!linkOrigin || linkOrigin !== portalOrigin
         || !/^[A-Za-z0-9_-]{32}$/.test(portalToken)))) return { state: 'failed' };
 
-    const values = budget ? [code, money.format(totalCents / 100)] : publicSummary ? [code, publicSummary] : portalToken ? [code] : [code, label];
+    const values = budget ? [code, money.format(totalCents / 100)] : publicSummary ? [code, publicSummary] : portalToken || receipt || pickup ? [code] : [code, label];
     const components = [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }];
     if (portalToken) {
       components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: portalToken }] });
     }
+    if (receipt) {
+      let uploaded;
+      try {
+        uploaded = await uploadReceipt(intakeReceipt, code);
+      } catch {
+        // Media upload cannot deliver a message, so retrying is safe.
+        return { state: 'retry' };
+      }
+      if (!uploaded.document) return { state: uploaded.state };
+      components.unshift({ type: 'header', parameters: [{ type: 'document', document: uploaded.document }] });
+    }
+    if (stillAuthorized && !stillAuthorized()) return { state: 'canceled' };
+
     let response;
     try {
-      response = await request(`https://graph.facebook.com/${version}/${phoneId}/messages`, {
+      response = await request(`${endpoint}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         redirect: 'error',
@@ -348,12 +413,15 @@ function metaSender(env = process.env, request = fetch) {
     if (!response.ok) return { state: 'failed' };
     const data = await response.json();
     const providerId = data.messages?.[0]?.id;
-    return typeof providerId === 'string' && providerId ? { state: 'accepted', providerId } : { state: 'uncertain' };
+    if (typeof providerId !== 'string' || !providerId) return { state: 'uncertain' };
+    return { state: 'accepted', providerId, ...(receipt ? { payloadKind: 'receipt' } : pickup ? { payloadKind: 'pickup' } : {}) };
   };
   send.portalOrigin = validTemplate(portalTemplate) ? linkOrigin : null;
   send.updateOrigin = validTemplate(updateTemplate) ? linkOrigin : null;
   send.budgetOrigin = validTemplate(budgetTemplate) ? linkOrigin : null;
   send.approvalConfigured = validTemplate(approvalTemplate);
+  send.receiptConfigured = receiptConfigured;
+  send.pickupConfigured = pickupConfigured;
   return send;
 }
 

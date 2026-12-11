@@ -77,6 +77,8 @@ async function showStorageStatus() {
       whatsappStatus += whatsapp.portalLinksConfigured ? ' Envios de links configurados.' : ' Envios de links aguardando modelo aprovado.';
       whatsappStatus += whatsapp.publicUpdatesConfigured ? ' Avisos de atualização pública configurados.' : ' Avisos de atualização pública aguardando modelo aprovado.';
       whatsappStatus += whatsapp.budgetNotificationsConfigured ? ' Avisos de orçamento configurados.' : ' Avisos de orçamento aguardando modelos aprovados.';
+      whatsappStatus += whatsapp.receiptConfigured && whatsapp.pickupConfigured
+        ? ' Comprovantes e retirada configurados.' : ' Comprovantes e retirada aguardando modelos aprovados.';
       whatsappStatus += whatsapp.receiptsConfigured ? ' Consulta de confirmações configurada.' : ' Consulta de confirmações aguardando configuração.';
       status = storage.connected ? 'SQLite conectado' : 'SQLite indisponível';
       document.querySelector('#connection-dot').classList.toggle('connected', storage.connected);

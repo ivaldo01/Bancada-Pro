@@ -39,6 +39,12 @@ Para ativar o envio pela API oficial da Meta, configure no processo desktop `WHA
 
 A fila é processada com o desktop aberto e online. A ficha da OS mostra a situação de cada aviso. **Aceita pela Meta** indica que a API aceitou o envio. Com o webhook configurado, a ficha também registra envio, entrega, leitura ou falha conforme os retornos da Meta. Falhas que permitem tentativa segura são reagendadas; um envio de resultado ambíguo fica como **Envio não confirmado**.
 
+### Comprovante e retirada
+
+Configure `WHATSAPP_RECEIPT_TEMPLATE` com um modelo de utilidade aprovado em `pt_BR`, com cabeçalho do tipo **Documento** e um parâmetro de corpo para o código da OS. Exemplo: “Recebemos seu equipamento na ordem {{1}}. Seu comprovante de entrada está anexado.” Na abertura da OS, o desktop gera e anexa um PDF com código, equipamento e data de entrada.
+
+Configure `WHATSAPP_PICKUP_TEMPLATE` com um modelo aprovado em `pt_BR` e um parâmetro de corpo para o código da OS. Exemplo: “Seu equipamento da ordem {{1}} está pronto para retirada.” O aviso é enviado quando a ordem está pronta após o checklist de saída. Se a ordem avançar ou for reaberta antes do envio, esse aviso pendente é cancelado. Enquanto os modelos estiverem sem configuração, o aplicativo usa os avisos comuns de status.
+
 ### Confirmações de entrega
 
 Na Vercel, configure `WHATSAPP_META_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECEIPTS_TOKEN`, `UPSTASH_REDIS_RECEIPTS_REST_URL` e `UPSTASH_REDIS_RECEIPTS_REST_TOKEN`. A credencial de Redis das confirmações precisa consultar chaves e executar a atualização atômica de estado. As credenciais de leitura das OS públicas continuam separadas.
