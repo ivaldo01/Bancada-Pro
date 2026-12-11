@@ -1,6 +1,8 @@
 const { createServer } = require('node:http');
 const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
+const { portalAssets } = require('./portal/assets.cjs');
+const { demoOrder } = require('./portal/demo.cjs');
 
 const assets = new Map([
   ['/', ['ui/index.html', 'text/html; charset=utf-8']],
@@ -21,21 +23,37 @@ for (const [family, file] of [
   assets.set(`/${path}`, [path, 'font/woff2']);
 }
 
+for (const [target, source, type] of portalAssets) {
+  assets.set(`/${target}`, [source, type]);
+}
+
 const server = createServer(async (request, response) => {
   if (!['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
     return;
   }
 
-  const asset = assets.get(request.url.split('?')[0]);
+  const url = new URL(request.url, 'http://localhost');
+  if (url.pathname === '/api/public-order') {
+    const valid = url.searchParams.get('token') === 'demo';
+    const data = valid ? { order: demoOrder, example: true } : { error: 'not_found' };
+    response.writeHead(valid ? 200 : 404, {
+      'Cache-Control': 'private, no-store',
+      'Content-Type': 'application/json; charset=utf-8',
+    }).end(request.method === 'HEAD' ? undefined : JSON.stringify(data));
+    return;
+  }
+
+  const path = /^\/os\/[^/]+\/?$/.test(url.pathname) ? '/portal/index.html' : url.pathname;
+  const asset = assets.get(path);
   if (!asset) {
     response.writeHead(404).end();
     return;
   }
 
-  const [path, contentType] = asset;
+  const [source, contentType] = asset;
   try {
-    const body = await readFile(join(__dirname, path));
+    const body = await readFile(join(__dirname, source));
     response.writeHead(200, { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff' });
     response.end(request.method === 'HEAD' ? undefined : body);
   } catch (error) {

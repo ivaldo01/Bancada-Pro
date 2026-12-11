@@ -31,6 +31,16 @@ Ao abrir ou editar uma OS, informe o técnico responsável e a previsão de entr
 
 O **Dashboard** apresenta as ordens ativas, as que aguardam aprovação, as prontas para retirada e a proporção de ordens ativas com previsão que estão no prazo. O gráfico agrupa entradas e primeiras conclusões nos últimos 7, 30 ou 90 dias. Uma OS entra como concluída quando fica pronta pela primeira vez. A lista permite pesquisar nas 12 últimas ordens.
 
+## Portal de acompanhamento
+
+Para abrir o portal de demonstração, execute `npm run preview` e acesse `http://127.0.0.1:3000/os/demo`. A demonstração usa apenas dados fictícios. O comando `npm run build:portal` gera os arquivos estáticos em `portal-dist`.
+
+O projeto da Vercel usa `vercel.json` para servir a rota `/os/<token>` e a função `/api/public-order`. A função lê as publicações no Upstash Redis, usando as variáveis de servidor `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`. Para consultar publicações, use uma credencial de leitura no projeto da Vercel.
+
+O token de uma OS tem 32 caracteres em Base64 URL-safe, gerados a partir de 24 bytes aleatórios. O armazenamento espera um documento JSON na chave `bancada:public-order:<sha256-do-token-em-hex>`. O documento requer `published: true`, `orderCode`, `device`, `status` e `receivedAt`. São opcionais `customerLabel`, `dueDate`, `timeline` (eventos com `status` e `at`), `publicUpdate` (com `text` e, opcionalmente, `technician` e `at`) e `expiresAt`. Use datas de previsão em `AAAA-MM-DD` e instantes em ISO 8601 UTC. O conteúdo deve ser selecionado para exibição pública. Para revogar acesso, remova a publicação ou marque `published: false`.
+
+A publicação de uma OS a partir do desktop, as fotos públicas, o orçamento e o WhatsApp serão integrados nas próximas entregas do portal.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
