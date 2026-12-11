@@ -1,6 +1,7 @@
 const sections = [
   { id: 'inicio', label: 'Visão geral', icon: '▦' },
   { id: 'ordens', label: 'Ordens de serviço', icon: '▤', description: 'Cadastro, diagnóstico e acompanhamento dos reparos.' },
+  { id: 'bancada', label: 'Bancada (Kanban)', icon: '▥', description: 'Acompanhe as ordens por etapa.' },
   { id: 'clientes', label: 'Clientes', icon: '♙', description: 'Cadastro e histórico de atendimento dos clientes.' },
   { id: 'equipamentos', label: 'Equipamentos', icon: '▯', description: 'Identificação de aparelhos por IMEI ou número de série.' },
   { id: 'portal', label: 'Portal da OS', icon: '↗', description: 'Acompanhamento público da OS e compartilhamento pelo WhatsApp.', milestone: 3 },
@@ -35,7 +36,7 @@ function dashboard() {
     </section>
     <h2>Acesso rápido</h2>
     <div class="cards">
-      ${sections.slice(1, 4).map(({ id, label, icon, description }) => `
+      ${sections.filter(({ id }) => ['ordens', 'clientes', 'equipamentos'].includes(id)).map(({ id, label, icon, description }) => `
         <a class="card shortcut" href="#${id}">
           <span class="tile-icon" aria-hidden="true">${icon}</span>
           <span class="arrow" aria-hidden="true">↗</span>
@@ -54,7 +55,8 @@ function render() {
   const current = () => version === renderVersion;
   releaseDeskPhotos();
   const orderDetail = /^#ordens\/([1-9]\d*)$/.exec(location.hash);
-  const route = orderDetail ? '#ordens' : location.hash;
+  const boardDetail = /^#bancada\/([1-9]\d*)$/.exec(location.hash);
+  const route = orderDetail ? '#ordens' : boardDetail ? '#bancada' : location.hash;
   const active = sections.find(({ id }) => route === `#${id}`) ?? sections[0];
   const feedback = deskFeedback;
   deskFeedback = undefined;
@@ -64,6 +66,11 @@ function render() {
   }
 
   document.title = `${active.label} | Bancada Pro`;
+  content.classList.toggle('kanban-view', active.id === 'bancada');
+  if (active.id === 'bancada') {
+    void renderKanban(boardDetail ? Number(boardDetail[1]) : null, current, feedback);
+    return;
+  }
   if (deskRoutes.includes(active.id)) {
     void renderDesk(active.id, orderDetail ? Number(orderDetail[1]) : null, current, feedback);
     return;

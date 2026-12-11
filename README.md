@@ -21,6 +21,8 @@ No aplicativo desktop, cadastre um cliente em **Clientes** e vincule um aparelho
 
 Após abrir a OS, use a página de detalhes para atualizar o status, consultar o histórico e salvar o comprovante em PDF. Cadastros, ordens, fotos e movimentações ficam no banco SQLite da estação. Cada OS recebe um token que será usado na integração com o portal público na Etapa 3.
 
+Na **Bancada (Kanban)**, as ordens são agrupadas por status com contadores por coluna. Pesquise por código, cliente ou aparelho e abra um cartão para ver os detalhes, atualizar o status ou salvar o comprovante. Use **Incluir entregues e canceladas** para consultar as ordens encerradas. A prévia no navegador mostra a bancada com dados fictícios.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
