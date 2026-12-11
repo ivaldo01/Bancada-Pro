@@ -91,7 +91,9 @@ Na ficha da OS ou no Kanban, abra **Peças usadas na OS** para baixar peças apl
 
 Cadastre os fornecedores em **Estoque e peças**, com nome e WhatsApp, e associe um fornecedor preferencial a cada peça. Na OS, registre as quantidades pendentes. Apenas as OS em **Aguardando peça** entram na demanda da lista de compras. Uma baixa vinculada reduz a pendência daquela peça, e o estorno repõe a parte que havia sido atendida.
 
-A **Lista de compras** agrupa as sugestões por fornecedor. Para cada peça, a sugestão cobre as pendências e recompõe o estoque mínimo, descontando o saldo atual. **Copiar lista** prepara o texto com os produtos e quantidades. **Abrir no WhatsApp** abre o rascunho para revisar e enviar manualmente. Pedidos já feitos, lotes e RMA serão registrados em etapas posteriores.
+A **Lista de compras** agrupa as sugestões por fornecedor. Para cada peça, a sugestão cobre as pendências e recompõe o estoque mínimo, descontando o saldo atual. **Copiar lista** prepara o texto com os produtos e quantidades. **Abrir no WhatsApp** abre o rascunho para revisar e enviar manualmente. Ao confirmar uma compra com o fornecedor, use **Registrar pedido** na lista e informe as quantidades solicitadas. Enquanto estiverem em aberto, as unidades pedidas e ainda não recebidas são descontadas das próximas sugestões.
+
+Em **Pedidos registrados**, lance o recebimento por item. O sistema registra uma entrada vinculada ao pedido e aceita recebimentos parciais. É possível cancelar apenas o saldo ainda pendente. As unidades já recebidas e seus movimentos ficam no estoque. Lotes e RMA seguem em etapas posteriores.
 
 ## Etapas
 

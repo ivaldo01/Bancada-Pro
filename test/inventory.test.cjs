@@ -95,3 +95,50 @@ test('a baixa reduz pendências da OS e o estorno repõe apenas as unidades aten
   desk.setPartNeed(service, { partId: id, quantity: 0 });
   assert.equal(desk.orderInventory(service).needs.length, 0);
 });
+
+test('desconta pedidos em aberto e transforma recebimentos parciais em entradas rastreáveis', t => {
+  const { desk, order } = fixture(t);
+  const supplierId = desk.saveSupplier({ name: 'Distribuidora', phone: '11999990000' });
+  const partId = desk.savePart({ sku: 'C1', name: 'Conector', minimum: 2, supplierId });
+  const os = order();
+  desk.setStatus(os, 'Aguardando peça');
+  desk.setPartNeed(os, { partId, quantity: 4 });
+  desk.adjustStock({ partId, kind: 'entry', quantity: 1 });
+  const request = { supplierId, reference: 'Cotação 91', items: [{ partId, quantity: 4, expectedSuggested: 5 }] };
+  const id = desk.createPurchaseOrder(request);
+  assert.throws(() => desk.createPurchaseOrder(request), /lista de compras mudou/);
+  assert.deepEqual(desk.inventory().purchases[0].items.map(item => [item.on_order, item.suggested]), [[4, 1]]);
+  const itemId = desk.purchaseOrders()[0].items[0].id;
+  assert.throws(() => desk.receivePurchaseItem(itemId, { quantity: 5, expectedReceived: 0 }), /excede/);
+  desk.receivePurchaseItem(itemId, { quantity: 2, expectedReceived: 0 });
+  assert.throws(() => desk.receivePurchaseItem(itemId, { quantity: 2, expectedReceived: 0 }), /já foi atualizado/);
+  const inventory = desk.inventory();
+  assert.equal(inventory.parts[0].balance, 3);
+  assert.equal(inventory.movements[0].purchase_id, id);
+  assert.equal(inventory.movements[0].delta, 2);
+  assert.deepEqual(inventory.purchases[0].items.map(item => [item.on_order, item.suggested]), [[2, 1]]);
+  assert.match(desk.purchaseOrderMessage(id).text, /2 × Conector/);
+
+  desk.cancelPurchaseOrder(id);
+  desk.cancelPurchaseOrder(id);
+  assert.equal(desk.inventory().parts[0].balance, 3);
+  assert.equal(desk.inventory().purchases[0].items[0].suggested, 3);
+  assert.equal(desk.purchaseOrders()[0].received, 2);
+  assert.throws(() => desk.receivePurchaseItem(itemId, { quantity: 1, expectedReceived: 2 }), /não está aberto/);
+});
+
+test('receber o pedido integralmente zera a pendência e preserva as OS aguardando consumo', t => {
+  const { desk, order } = fixture(t);
+  const supplierId = desk.saveSupplier({ name: 'Fornecedor' });
+  const partId = desk.savePart({ sku: 'C1', name: 'Conector', minimum: 0, supplierId });
+  const os = order();
+  desk.setStatus(os, 'Aguardando peça');
+  desk.setPartNeed(os, { partId, quantity: 2 });
+  const id = desk.createPurchaseOrder({ supplierId, items: [{ partId, quantity: 2, expectedSuggested: 2 }] });
+  const itemId = desk.purchaseOrders()[0].items[0].id;
+  desk.receivePurchaseItem(itemId, { quantity: 2, expectedReceived: 0 });
+  assert.equal(desk.purchaseOrders()[0].pending, 0);
+  assert.deepEqual(desk.inventory().purchases, []);
+  assert.equal(desk.orderInventory(os).needs[0].quantity, 2);
+  assert.throws(() => desk.cancelPurchaseOrder(id), /recebido por completo/);
+});

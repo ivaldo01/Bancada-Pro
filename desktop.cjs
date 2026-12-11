@@ -144,10 +144,10 @@ app.whenReady().then(() => {
     void tick();
   }
 
-  ipcMain.handle('desk:purchaseMessage', async (_event, supplierId, action) => {
+  ipcMain.handle('desk:purchaseMessage', async (_event, supplierId, action, purchaseId) => {
     if (!desk) return { error: 'Banco de dados local indisponível.' };
     try {
-      const { phone, text } = desk.purchaseMessage(supplierId);
+      const { phone, text } = purchaseId == null ? desk.purchaseMessage(supplierId) : desk.purchaseOrderMessage(purchaseId);
       if (action === 'copy') {
         clipboard.writeText(text);
       } else if (action === 'whatsapp') {
@@ -165,7 +165,7 @@ app.whenReady().then(() => {
     }
   });
 
-  for (const action of ['dashboard', 'whatsappHistory', 'inventory', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
+  for (const action of ['dashboard', 'whatsappHistory', 'inventory', 'createPurchaseOrder', 'receivePurchaseItem', 'cancelPurchaseOrder', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {
