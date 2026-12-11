@@ -1,3 +1,5 @@
+const { receiptBatchSize, receiptRetentionSeconds, receiptStates, validMessageId } = require('./whatsapp-receipts.cjs');
+
 function whatsappNumber(value) {
   const phone = value.trim();
   if (!/^\+?[\d\s().-]+$/.test(phone)) return null;
@@ -70,6 +72,35 @@ function createWhatsAppQueue(database) {
       `).all(orderId);
     },
 
+    async synchronizeReceipts(read, now = Date.now()) {
+      const jobs = database.prepare(`
+        UPDATE whatsapp_outbox SET available_at = ?
+        WHERE history_id IN (
+          SELECT messages.history_id FROM whatsapp_outbox AS messages
+          JOIN order_status_history AS history ON history.id = messages.history_id
+          WHERE messages.state IN ('accepted', 'sent', 'delivered', 'failed')
+            AND messages.provider_id IS NOT NULL AND messages.available_at <= ?
+            AND unixepoch(history.created_at) >= ?
+          ORDER BY messages.available_at, messages.history_id LIMIT ?
+        ) RETURNING history_id, provider_id
+      `).all(now + 60_000, now, Math.floor(now / 1000) - receiptRetentionSeconds, receiptBatchSize)
+        .filter(job => validMessageId(job.provider_id));
+      if (!jobs.length) return;
+
+      const states = await read(jobs.map(job => job.provider_id));
+      const find = database.prepare('SELECT state FROM whatsapp_outbox WHERE history_id = ? AND provider_id = ?');
+      const update = database.prepare(`
+        UPDATE whatsapp_outbox SET state = ? WHERE history_id = ? AND provider_id = ? AND state = ?
+      `);
+      for (const [index, job] of jobs.entries()) {
+        const state = states[index];
+        const row = find.get(job.history_id, job.provider_id);
+        if (row && receiptStates.indexOf(state) > receiptStates.indexOf(row.state)) {
+          update.run(state, job.history_id, job.provider_id, row.state);
+        }
+      }
+    },
+
     async deliverOne(send, now = Date.now()) {
       // A previous process might have stopped after Meta accepted the message.
       database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain' WHERE state = 'sending' AND available_at <= ?").run(now);
@@ -107,7 +138,7 @@ function createWhatsAppQueue(database) {
       database.prepare(`
         UPDATE whatsapp_outbox SET state = ?, provider_id = ?, available_at = ?
         WHERE history_id = ? AND state = 'sending'
-      `).run(state, result.providerId ?? null, nextAttempt, job.history_id);
+      `).run(state, result.providerId ?? null, state === 'queued' ? nextAttempt : now, job.history_id);
       return true;
     },
   };

@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('bancada', {
   dashboard: () => ipcRenderer.invoke('desk:dashboard'),
   list: () => ipcRenderer.invoke('desk:list'),
+  whatsappHistory: id => ipcRenderer.invoke('desk:whatsappHistory', id),
   whatsappStatus: () => ipcRenderer.invoke('desk:whatsappStatus'),
   setWhatsAppConsent: (id, enabled) => ipcRenderer.invoke('desk:setWhatsAppConsent', id, enabled),
   addCustomer: input => ipcRenderer.invoke('desk:addCustomer', input),
