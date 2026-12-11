@@ -377,3 +377,5 @@ form label.consent-choice { display: flex; align-items: center; }
 .publication-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
 .publication-photos img { width: 100%; height: 76px; object-fit: contain; border-radius: 6px; background: #f4f6f9; }
 .publication-photos input { width: auto; accent-color: var(--navy); }
+
+.publication-qr { max-width: 100%; height: auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; }

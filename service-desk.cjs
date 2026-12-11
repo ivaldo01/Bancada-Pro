@@ -84,7 +84,7 @@ function migrateServiceDesk(database) {
       published_at TEXT,
       selection TEXT
     ) STRICT;
-    UPDATE app_settings SET value = '6' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5');
+    UPDATE app_settings SET value = '7' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6');
     COMMIT;
   `);
 }

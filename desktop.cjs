@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeImage, net } = require('electron');
+const QRCode = require('qrcode');
 const { writeFile } = require('node:fs/promises');
 const { createWhatsAppQueue, metaSender } = require('./whatsapp.cjs');
 const { receiptsClient } = require('./whatsapp-receipts.cjs');
@@ -74,10 +75,22 @@ app.whenReady().then(() => {
     });
   }
 
+  ipcMain.handle('desk:portalQr', async (_event, id) => {
+    try {
+      const url = publication?.details(id).url;
+      return { value: url ? await QRCode.toDataURL(url, { width: 192, margin: 4, errorCorrectionLevel: 'M' }) : null };
+    } catch {
+      return { error: 'Não foi possível gerar o QR Code desta ordem.' };
+    }
+  });
+
   const sender = metaSender();
   const readReceipts = receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({
-    value: { configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts) },
+    value: {
+      configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
+      portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
+    },
   }));
   if (desk && (sender || readReceipts)) {
     const queue = createWhatsAppQueue(database);
