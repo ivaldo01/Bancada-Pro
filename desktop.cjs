@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeImage, net } = require('electron');
 const QRCode = require('qrcode');
+const { renderWhatsAppReceipt } = require('./whatsapp-receipt.cjs');
 const { writeFile } = require('node:fs/promises');
 const { createWhatsAppQueue, metaSender } = require('./whatsapp.cjs');
 const { receiptsClient } = require('./whatsapp-receipts.cjs');
@@ -102,13 +103,15 @@ app.whenReady().then(() => {
     }
   });
 
-  const sender = metaSender();
+  const sender = metaSender(process.env, fetch, renderWhatsAppReceipt);
   const readReceipts = receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({
     value: {
       configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
       portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
       publicUpdatesConfigured: Boolean(desk && sender?.updateOrigin),
+      receiptConfigured: Boolean(desk && sender?.receiptConfigured),
+      pickupConfigured: Boolean(desk && sender?.pickupConfigured),
       budgetNotificationsConfigured: Boolean(desk && sender?.budgetOrigin && sender?.approvalConfigured),
     },
   }));
