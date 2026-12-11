@@ -74,7 +74,7 @@ function devicePage({ customers, devices }) {
   `, 'Cadastrar equipamento') : '<p>Cadastre um <a class="text-link" href="#clientes">cliente</a> para incluir um equipamento.</p>';
 
   return registration + table('Equipamentos cadastrados', devices, [
-    ['Equipamento', row => escapeHtml(row.model)], ['Tipo', row => escapeHtml(row.category)],
+    ['Equipamento', row => `<a class="text-link" href="#garantia/${row.id}">${escapeHtml(row.model)}</a>`], ['Tipo', row => escapeHtml(row.category)],
     ['Cliente', row => escapeHtml(row.customer)], ['IMEI', row => escapeHtml(row.imei || '—')],
     ['Número de série', row => escapeHtml(row.serial || '—')],
   ], 'Nenhum equipamento cadastrado.');
@@ -227,6 +227,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly ? '' : orderStockSection()}
     ${readOnly ? '' : budgetSection(order.budget)}
     ${readOnly ? '' : cardPaymentSection()}
+    ${readOnly ? '' : warrantySection()}
     ${!readOnly ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
@@ -442,6 +443,7 @@ function bindWhatsAppHistory(container, id, current) {
 function bindDeskActions(container, data, id, current) {
   if (id) bindOrderStock(container, data, id, current);
   bindOrderCardPayments(container, data, id, current);
+  bindOrderWarranty(container, id, current);
   bindBudget(container, id, current);
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);

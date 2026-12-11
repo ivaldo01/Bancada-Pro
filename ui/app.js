@@ -33,7 +33,8 @@ function render() {
   releaseDeskPhotos();
   const orderDetail = /^#ordens\/([1-9]\d*)$/.exec(location.hash);
   const boardDetail = /^#bancada\/([1-9]\d*)$/.exec(location.hash);
-  const route = orderDetail ? '#ordens' : boardDetail ? '#bancada' : location.hash;
+  const warrantyDetail = /^#garantia\/([1-9]\d*)$/.exec(location.hash);
+  const route = warrantyDetail ? '#garantia' : orderDetail ? '#ordens' : boardDetail ? '#bancada' : location.hash;
   const active = sections.find(({ id }) => route === `#${id}`) ?? sections[0];
   const feedback = deskFeedback;
   deskFeedback = undefined;
@@ -54,6 +55,10 @@ function render() {
   }
   if (active.id === 'estoque') {
     void renderInventory(current);
+    return;
+  }
+  if (active.id === 'garantia') {
+    void renderWarranty(current, warrantyDetail ? Number(warrantyDetail[1]) : null);
     return;
   }
   if (active.id === 'financeiro') {
