@@ -273,3 +273,5 @@ thead { background: #f4f6f9; }
   .kanban-layout > .kanban-workspace, .kanban-detail > :not(.kanban-panel-body),
   .kanban-panel-body > :not(#receipt) { display: none; }
 }
+
+.exit-fields { padding: 12px; }

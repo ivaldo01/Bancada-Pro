@@ -89,6 +89,29 @@ function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
   ], 'Nenhuma ordem de serviço registrada.');
 }
 
+function exitFields(order) {
+  return `<fieldset class="full-width exit-fields" hidden disabled>
+    <legend>Checklist de saída obrigatório</legend>
+    <div class="form-grid">${order.exitItems.map(([id, label]) => `
+      <label>${escapeHtml(label)}
+        <select name="exit-${id}" required>
+          ${option('', 'Selecione')}${option('ok', 'Conferido')}${option('na', 'Não se aplica')}
+        </select>
+      </label>`).join('')}</div>
+  </fieldset>`;
+}
+
+function recordedExitCheck(order) {
+  if (!order.exitCheck) return '';
+  return `<section class="card desk-card">
+    <h2>Checklist de saída</h2>
+    <p>${dateTime.format(new Date(order.exitCheck.createdAt))}</p>
+    <dl class="receipt-fields">${order.exitItems.map(([id, label]) => `
+      <div><dt>${escapeHtml(label)}</dt><dd>${order.exitCheck.answers[id] === 'ok' ? 'Conferido' : 'Não se aplica'}</dd></div>
+    `).join('')}</dl>
+  </section>`;
+}
+
 function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   const photos = order.photos.map(({ mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
@@ -117,8 +140,11 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     </article>
     ${readOnly ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
-      ${order.statuses.map(status => option(status, status, status === order.status)).join('')}</select></label>
+      ${order.statuses.filter(status => status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status))
+        .map(status => option(status, status === 'Pronta' ? 'Pronta para retirada' : status, status === order.status)).join('')}</select></label>
+      ${exitFields(order)}
     `, 'Atualizar status')}
+    ${recordedExitCheck(order)}
     ${table('Histórico de status', order.history, [
       ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
     ], 'Sem alterações registradas.')}
@@ -159,7 +185,22 @@ async function renderDesk(route, id, current, feedback) {
 
 function bindDeskActions(container, data, id, current) {
   const editor = container.querySelector('form[data-action]');
-  if (editor) editor.addEventListener('submit', event => submitDesk(event, editor, data, id, current));
+  if (editor) {
+    const exit = editor.querySelector('.exit-fields');
+    if (exit) {
+      const status = editor.elements.namedItem('status');
+      const updateExit = () => {
+        const completingReady = status.value === 'Pronta' && (data.status !== 'Pronta' || !data.exitCheck);
+        const completingLegacyDelivery = status.value === 'Entregue' && data.status === 'Pronta' && !data.exitCheck;
+        const visible = completingReady || completingLegacyDelivery;
+        exit.hidden = !visible;
+        exit.disabled = !visible;
+      };
+      status.addEventListener('change', updateExit);
+      updateExit();
+    }
+    editor.addEventListener('submit', event => submitDesk(event, editor, data, id, current));
+  }
   const receipt = container.querySelector('[data-receipt]');
   if (!receipt) return;
 
@@ -198,7 +239,8 @@ async function submitDesk(event, editor, data, id, current) {
       const photos = await Promise.all(files.map(async file => ({ type: file.type, bytes: await file.arrayBuffer() })));
       result = await deskCall(action, { ...values, deviceId: Number(values.deviceId), checklist: formData.getAll('checklist'), photos });
     } else if (action === 'setStatus') {
-      await deskCall(action, id, values.status);
+      const answers = Object.fromEntries(data.exitItems.map(([key]) => [key, formData.get(`exit-${key}`)]));
+      await deskCall(action, id, values.status, answers);
     } else if (action === 'addDevice') {
       await deskCall(action, { ...values, customerId: Number(values.customerId) });
     } else {

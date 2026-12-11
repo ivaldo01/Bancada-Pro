@@ -23,6 +23,8 @@ Após abrir a OS, use a página de detalhes para atualizar o status, consultar o
 
 Na **Bancada (Kanban)**, as ordens são agrupadas por status com contadores por coluna. Pesquise por código, cliente ou aparelho e abra um cartão para ver os detalhes, atualizar o status ou salvar o comprovante. Use **Incluir entregues e canceladas** para consultar as ordens encerradas. A prévia no navegador mostra a bancada com dados fictícios.
 
+Para marcar uma OS como **Pronta para retirada**, confira cada item do checklist de saída. Marque **Não se aplica** para itens que não se enquadram no equipamento ou no serviço. A conferência fica no histórico local e é exigida novamente após reabrir o reparo.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
