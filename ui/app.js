@@ -56,6 +56,10 @@ function render() {
     void renderInventory(current);
     return;
   }
+  if (active.id === 'financeiro') {
+    void renderFinance(current);
+    return;
+  }
   if (deskRoutes.includes(active.id)) {
     void renderDesk(active.id, orderDetail ? Number(orderDetail[1]) : null, current, feedback);
     return;

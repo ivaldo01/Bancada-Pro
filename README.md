@@ -106,3 +106,9 @@ Para uma peça comprada de fornecedor e aplicada na OS, use **Abrir troca com fo
 3. Portal público da OS e compartilhamento pelo WhatsApp.
 4. Estoque, garantia, financeiro e comissões.
 5. Licenciamento, backups e sincronização com o hub na Vercel.
+
+### Pagamento no cartão
+
+No **Financeiro**, configure a taxa total de cada maquininha para cada número de parcelas usado pela loja. Na OS, abra **Pagamento no cartão**, escolha a taxa e informe o total passado no cartão e os custos diretos do reparo. O orçamento da OS, quando disponível, preenche a sugestão de valor recebido. O líquido é o total menos a taxa arredondada ao centavo. O lucro desconta também os custos informados, inclusive quando o resultado é negativo.
+
+Cada OS aceita um pagamento no cartão ativo. O registro guarda o nome, as parcelas e a taxa aplicada na venda, mesmo se a configuração mudar depois. Para corrigir o lançamento, estorne o registro local com um motivo e faça um novo lançamento. O estorno no cartão deve ser feito junto à operadora.
