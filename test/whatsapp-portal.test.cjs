@@ -79,6 +79,7 @@ test('migra envios da versão anterior sem perder as confirmações', async () =
     database = openStorage(filename);
     const id = register(createServiceDesk(database));
     database.exec(`
+      DROP TABLE whatsapp_pickup_attempts;
       DROP TABLE whatsapp_outbox;
       CREATE TABLE whatsapp_outbox (
         history_id INTEGER PRIMARY KEY REFERENCES order_status_history(id),

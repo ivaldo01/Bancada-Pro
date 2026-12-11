@@ -45,6 +45,12 @@ Configure `WHATSAPP_RECEIPT_TEMPLATE` com um modelo de utilidade aprovado em `pt
 
 Configure `WHATSAPP_PICKUP_TEMPLATE` com um modelo aprovado em `pt_BR` e um parâmetro de corpo para o código da OS. Exemplo: “Seu equipamento da ordem {{1}} está pronto para retirada.” O aviso é enviado quando a ordem está pronta após o checklist de saída. Se a ordem avançar ou for reaberta antes do envio, esse aviso pendente é cancelado. Enquanto os modelos estiverem sem configuração, o aplicativo usa os avisos comuns de status.
 
+### Lembretes de retirada
+
+Configure `WHATSAPP_PICKUP_REMINDER_TEMPLATE` com um modelo de utilidade aprovado em `pt_BR` e dois parâmetros no corpo, na ordem código da OS e marco em dias. Exemplo: “O equipamento da ordem {{1}} está disponível para retirada há pelo menos {{2}} dias. Fale com a assistência para combinar a retirada.”
+
+Com o desktop aberto e online, a régua padrão envia nos marcos de 15, 30 e 60 dias após a liberação. Use `WHATSAPP_PICKUP_REMINDER_DAYS` para definir outros dias inteiros de 1 a 365, separados por vírgula. Se vários marcos tiverem vencido enquanto a estação estava offline, somente o mais recente é colocado na fila. A entrega ou a reabertura cancela os lembretes pendentes. Cada tentativa da régua aparece no histórico da OS.
+
 ### Confirmações de entrega
 
 Na Vercel, configure `WHATSAPP_META_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECEIPTS_TOKEN`, `UPSTASH_REDIS_RECEIPTS_REST_URL` e `UPSTASH_REDIS_RECEIPTS_REST_TOKEN`. A credencial de Redis das confirmações precisa consultar chaves e executar a atualização atômica de estado. As credenciais de leitura das OS públicas continuam separadas.

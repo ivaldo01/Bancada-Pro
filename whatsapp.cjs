@@ -1,3 +1,4 @@
+const { pickupReminderSchedule, schedulePickupReminders } = require('./pickup-reminders.cjs');
 const { receiptBatchSize, receiptRetentionSeconds, receiptStates, validMessageId } = require('./whatsapp-receipts.cjs');
 
 function whatsappNumber(value) {
@@ -39,6 +40,8 @@ function migrateWhatsApp(database) {
       attempts INTEGER NOT NULL DEFAULT 0,
       available_at INTEGER NOT NULL DEFAULT 0,
       provider_id TEXT,
+      pickup_episode INTEGER REFERENCES order_status_history(id),
+      reminder_days INTEGER,
       payload_kind TEXT
     ) STRICT;
   `);
@@ -71,6 +74,12 @@ function migrateWhatsApp(database) {
         ALTER TABLE whatsapp_outbox ADD COLUMN public_summary TEXT;
       `);
     }
+    if (!columns.some(column => column.name === 'pickup_episode')) {
+      database.exec(`
+        ALTER TABLE whatsapp_outbox ADD COLUMN pickup_episode INTEGER REFERENCES order_status_history(id);
+        ALTER TABLE whatsapp_outbox ADD COLUMN reminder_days INTEGER;
+      `);
+    }
     if (!columns.some(column => column.name === 'payload_kind')) {
       database.exec('ALTER TABLE whatsapp_outbox ADD COLUMN payload_kind TEXT');
     }
@@ -78,6 +87,15 @@ function migrateWhatsApp(database) {
   database.exec(`
     CREATE INDEX IF NOT EXISTS whatsapp_outbox_pending ON whatsapp_outbox(state, available_at);
     CREATE INDEX IF NOT EXISTS whatsapp_outbox_order ON whatsapp_outbox(order_id, id);
+    CREATE INDEX IF NOT EXISTS whatsapp_outbox_pickup ON whatsapp_outbox(pickup_episode, reminder_days)
+      WHERE pickup_episode IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS whatsapp_pickup_attempts (
+      outbox_id INTEGER NOT NULL REFERENCES whatsapp_outbox(id),
+      attempt INTEGER NOT NULL,
+      attempted_at TEXT NOT NULL,
+      outcome TEXT NOT NULL,
+      PRIMARY KEY (outbox_id, attempt)
+    ) STRICT;
   `);
 }
 
@@ -92,6 +110,15 @@ function createWhatsAppQueue(database) {
 
   return {
     enqueue: id => enqueue.run(id),
+
+    schedulePickupReminders: (schedule, now = Date.now()) => schedulePickupReminders(database, schedule, now),
+
+    cancelPickupReminders(orderId) {
+      database.prepare(`
+        UPDATE whatsapp_outbox SET state = 'canceled'
+        WHERE order_id = ? AND pickup_episode IS NOT NULL AND state = 'queued'
+      `).run(orderId);
+    },
 
     enqueuePortal(orderId, token, origin, timestamp) {
       database.prepare(`
@@ -175,8 +202,23 @@ function createWhatsAppQueue(database) {
     },
 
     history(orderId) {
+      const attempts = database.prepare(`
+        SELECT attempt.outbox_id, attempt.attempted_at,
+               CASE WHEN attempt.outcome = 'sending' AND messages.state = 'uncertain' THEN 'uncertain'
+                    ELSE attempt.outcome END AS outcome
+        FROM whatsapp_pickup_attempts AS attempt
+        JOIN whatsapp_outbox AS messages ON messages.id = attempt.outbox_id
+        WHERE messages.order_id = ? ORDER BY attempt.attempt
+      `).all(orderId);
+      const byMessage = new Map();
+      for (const { outbox_id, ...attempt } of attempts) {
+        if (!byMessage.has(outbox_id)) byMessage.set(outbox_id, []);
+        byMessage.get(outbox_id).push(attempt);
+      }
+
       return database.prepare(`
-        SELECT messages.created_at, CASE
+        SELECT messages.id, messages.created_at, CASE
+          WHEN messages.reminder_days IS NOT NULL THEN 'Lembrete de retirada · ' || messages.reminder_days || ' dias'
           WHEN messages.payload_kind = 'receipt' THEN 'Comprovante de entrada'
           WHEN messages.payload_kind = 'pickup' THEN 'Aviso de retirada'
           WHEN messages.kind = 'portal' AND messages.publication_revision IS NOT NULL THEN 'Atualização pública da OS'
@@ -187,7 +229,7 @@ function createWhatsAppQueue(database) {
         FROM whatsapp_outbox AS messages
         LEFT JOIN order_status_history AS history ON history.id = messages.history_id
         WHERE messages.order_id = ? ORDER BY messages.id DESC
-      `).all(orderId);
+      `).all(orderId).map(({ id, ...message }) => ({ ...message, reminderAttempts: byMessage.get(id) ?? [] }));
     },
 
     async synchronizeReceipts(read, now = Date.now()) {
@@ -222,7 +264,7 @@ function createWhatsAppQueue(database) {
       // A previous process might have stopped after Meta accepted the message.
       database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain', public_summary = NULL WHERE state = 'sending' AND available_at <= ?").run(now);
       const eligible = alias => `(
-        ${alias}.kind = 'status'
+        (${alias}.kind = 'status' AND (${alias}.reminder_days IS NULL OR $reminders = 1))
         OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NULL AND ${alias}.portal_origin = $portal)
         OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NOT NULL AND ${alias}.portal_origin = $update)
         OR (${alias}.kind = 'budget_available' AND ${alias}.portal_origin = $budget)
@@ -248,6 +290,7 @@ function createWhatsAppQueue(database) {
       `).get({
         lease: now + 60_000, now, portal: send.portalOrigin ?? '',
         budget: send.budgetOrigin ?? '', update: send.updateOrigin ?? '', approval: send.approvalConfigured ? 1 : 0,
+        reminders: send.reminderSchedule?.length ? 1 : 0,
       });
       if (!job) return false;
 
@@ -255,7 +298,8 @@ function createWhatsAppQueue(database) {
         SELECT orders.id AS orderId, history.status, orders.status AS currentStatus, consent.phone AS authorizedPhone,
                orders.created_at AS receivedAt, devices.category, devices.model,
                history.id = (SELECT min(entry.id) FROM order_status_history AS entry WHERE entry.order_id = orders.id) AS intake,
-               history.id = (SELECT max(entry.id) FROM order_status_history AS entry WHERE entry.order_id = orders.id) AS latest,
+               (SELECT max(entry.id) FROM order_status_history AS entry WHERE entry.order_id = orders.id) AS latestHistoryId,
+               history.id AS statusHistoryId, messages.pickup_episode AS pickupEpisode, messages.reminder_days AS reminderDays,
                messages.link_token AS portalToken, messages.portal_origin AS portalOrigin,
                messages.kind, messages.budget_revision AS budgetRevision, messages.total_cents AS totalCents,
                json_extract(publication.selection, '$.budgetRevision') AS publishedRevision,
@@ -274,17 +318,26 @@ function createWhatsAppQueue(database) {
       const validLink = !event.portalToken || (event.portalToken === event.currentToken && event.publishedAt);
       const validBudget = event.kind !== 'budget_available' || event.budgetRevision === event.publishedRevision;
       const validUpdate = !event.updateRevision || (event.updateRevision === event.currentUpdateRevision && event.publicSummary);
-      const currentPickup = event.status !== 'Pronta' || (event.latest && event.currentStatus === 'Pronta');
+      const currentPickup = event.status !== 'Pronta' || (event.statusHistoryId === event.latestHistoryId && event.currentStatus === 'Pronta');
+      const currentReminder = !event.pickupEpisode || (event.currentStatus === 'Pronta' && event.pickupEpisode === event.latestHistoryId);
       const stillAuthorized = () => database.prepare(`
         SELECT consent.phone FROM service_orders AS orders
         JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
         WHERE orders.id = ?
       `).get(event.orderId)?.phone === job.recipient;
-      const result = validLink && validBudget && validUpdate && currentPickup && event.authorizedPhone === job.recipient
+      const valid = validLink && validBudget && validUpdate && currentPickup && currentReminder && event.authorizedPhone === job.recipient;
+      const logReminder = valid && Boolean(event.reminderDays);
+      if (logReminder) {
+        database.prepare(`
+          INSERT INTO whatsapp_pickup_attempts (outbox_id, attempt, attempted_at, outcome)
+          VALUES (?, ?, ?, 'sending')
+        `).run(job.id, job.attempts, new Date(now).toISOString());
+      }
+      const result = valid
         ? await send({
           orderId: event.orderId, status: event.status, recipient: job.recipient,
           portalToken: event.portalToken, portalOrigin: event.portalOrigin, kind: event.kind, totalCents: event.totalCents,
-          publicSummary: event.publicSummary, stillAuthorized,
+          publicSummary: event.publicSummary, reminderDays: event.reminderDays, stillAuthorized,
           intakeReceipt: event.intake && event.status === 'Recebida'
             ? { category: event.category, model: event.model, receivedAt: event.receivedAt }
             : null,
@@ -293,14 +346,25 @@ function createWhatsAppQueue(database) {
       let state = result.state;
       const nextAttempt = now + Math.min(60 * 60_000, 30_000 * 2 ** job.attempts);
       if (state === 'retry') state = job.attempts < 8 ? 'queued' : 'failed';
-      database.prepare(`
-        UPDATE whatsapp_outbox SET state = $state, provider_id = $provider, available_at = $available, payload_kind = $payload,
-          public_summary = CASE WHEN $state = 'queued' THEN public_summary ELSE NULL END
-        WHERE id = $id AND state = 'sending'
-      `).run({
-        state, provider: result.providerId ?? null, available: state === 'queued' ? nextAttempt : now,
-        payload: result.payloadKind ?? null, id: job.id,
-      });
+      if (logReminder) database.exec('BEGIN IMMEDIATE');
+      try {
+        database.prepare(`
+          UPDATE whatsapp_outbox SET state = $state, provider_id = $provider, available_at = $available, payload_kind = $payload,
+            public_summary = CASE WHEN $state = 'queued' THEN public_summary ELSE NULL END
+          WHERE id = $id AND state = 'sending'
+        `).run({
+          state, provider: result.providerId ?? null, available: state === 'queued' ? nextAttempt : now,
+          payload: result.payloadKind ?? null, id: job.id,
+        });
+        if (logReminder) {
+          database.prepare('UPDATE whatsapp_pickup_attempts SET outcome = ? WHERE outbox_id = ? AND attempt = ?')
+            .run(result.state, job.id, job.attempts);
+        }
+        if (logReminder) database.exec('COMMIT');
+      } catch (error) {
+        if (logReminder) database.exec('ROLLBACK');
+        throw error;
+      }
       return true;
     },
   };
@@ -315,6 +379,7 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
       || !/^[a-z0-9_]+$/.test(template ?? '')) return null;
 
   const pickupTemplate = env.WHATSAPP_PICKUP_TEMPLATE;
+  const reminderTemplate = env.WHATSAPP_PICKUP_REMINDER_TEMPLATE;
   const receiptTemplate = env.WHATSAPP_RECEIPT_TEMPLATE;
   const portalTemplate = env.WHATSAPP_PORTAL_TEMPLATE;
   const updateTemplate = env.WHATSAPP_PUBLIC_UPDATE_TEMPLATE;
@@ -331,6 +396,7 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
 
   const receiptConfigured = validTemplate(receiptTemplate) && typeof renderReceipt === 'function';
   const pickupConfigured = validTemplate(pickupTemplate);
+  const reminderSchedule = validTemplate(reminderTemplate) ? pickupReminderSchedule(env.WHATSAPP_PICKUP_REMINDER_DAYS) : [];
   const endpoint = `https://graph.facebook.com/${version}/${phoneId}`;
 
   async function uploadReceipt(receipt, code) {
@@ -353,7 +419,7 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
   }
 
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents, publicSummary, intakeReceipt, stillAuthorized }) => {
+  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents, publicSummary, intakeReceipt, reminderDays, stillAuthorized }) => {
     const code = `OS-${String(orderId).padStart(6, '0')}`;
     const label = status === 'Pronta' ? 'Pronta para retirada' : status;
     const budget = kind === 'budget_available' || kind === 'budget_approved';
@@ -363,11 +429,11 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
     const pickup = pickupConfigured && kind === 'status' && status === 'Pronta';
     const name = kind === 'budget_approved' ? approvalTemplate : kind === 'budget_available'
       ? budgetTemplate : publicSummary ? updateTemplate : portalToken ? portalTemplate
-        : receipt ? receiptTemplate : pickup ? pickupTemplate : template;
+        : reminderDays ? reminderTemplate : receipt ? receiptTemplate : pickup ? pickupTemplate : template;
     if (!validTemplate(name) || (portalToken && (!linkOrigin || linkOrigin !== portalOrigin
         || !/^[A-Za-z0-9_-]{32}$/.test(portalToken)))) return { state: 'failed' };
 
-    const values = budget ? [code, money.format(totalCents / 100)] : publicSummary ? [code, publicSummary] : portalToken || receipt || pickup ? [code] : [code, label];
+    const values = reminderDays ? [code, String(reminderDays)] : budget ? [code, money.format(totalCents / 100)] : publicSummary ? [code, publicSummary] : portalToken || receipt || pickup ? [code] : [code, label];
     const components = [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }];
     if (portalToken) {
       components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: portalToken }] });
@@ -422,6 +488,7 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
   send.approvalConfigured = validTemplate(approvalTemplate);
   send.receiptConfigured = receiptConfigured;
   send.pickupConfigured = pickupConfigured;
+  send.reminderSchedule = reminderSchedule;
   return send;
 }
 

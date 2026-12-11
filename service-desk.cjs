@@ -96,7 +96,7 @@ function migrateServiceDesk(database) {
   }
   migrateWhatsApp(database);
   database.exec(`
-    UPDATE app_settings SET value = '11' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10');
+    UPDATE app_settings SET value = '12' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11');
     COMMIT;
   `);
 }
@@ -307,7 +307,10 @@ function createServiceDesk(database) {
         database.prepare('UPDATE service_orders SET status = ? WHERE id = ?').run(status, id);
         const { lastInsertRowid } = statusInsert.run(id, status);
         if (completedCheck) exitInsert.run(lastInsertRowid, completedCheck);
-        if (current.status !== status) whatsapp.enqueue(lastInsertRowid);
+        if (current.status !== status) {
+          if (current.status === 'Pronta') whatsapp.cancelPickupReminders(id);
+          whatsapp.enqueue(lastInsertRowid);
+        }
       });
     },
   };
