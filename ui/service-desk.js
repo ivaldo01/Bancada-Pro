@@ -278,7 +278,10 @@ function bindOrderPublication(container, id, current) {
       <p>${details.publishedAt ? `Última publicação confirmada em ${dateTime.format(new Date(details.publishedAt))}.` : 'Nenhuma publicação confirmada.'}</p>
       ${details.url ? `<label class="publication-url">Link do cliente
         <input type="url" readonly value="${escapeHtml(details.url)}" data-publication-url>
-      </label><button class="primary-button" type="button" data-copy-portal>Copiar link</button>` : ''}
+      </label><div class="publication-actions">
+        <button class="primary-button" type="button" data-copy-portal>Copiar link</button>
+        <button class="primary-button" type="button" data-portal-qr>Mostrar QR Code</button>
+      </div><img class="publication-qr" width="192" height="192" alt="QR Code do link público da OS" hidden>` : ''}
       ${details.configured ? `<form data-publication-form>
         <p>O portal mostra aparelho, código da OS, status, previsão e linha do tempo. Escolha o que mais deseja publicar.</p>
         <label>Nota pública<textarea name="note" maxlength="2000" rows="3">${escapeHtml(selection.note)}</textarea></label>
@@ -307,6 +310,24 @@ function bindOrderPublication(container, id, current) {
       } catch {
         input.select();
         status.textContent = 'Link selecionado. Use Ctrl+C para copiar.';
+      }
+    });
+
+    const qrButton = section.querySelector('[data-portal-qr]');
+    qrButton?.addEventListener('click', async () => {
+      qrButton.disabled = true;
+      const image = section.querySelector('.publication-qr');
+      try {
+        const source = await deskCall('portalQr', id);
+        if (!qrButton.isConnected) return;
+        if (!source) throw new Error('Esta OS não tem um link público ativo.');
+        image.src = source;
+        image.hidden = false;
+        qrButton.hidden = true;
+      } catch (error) {
+        if (qrButton.isConnected) status.textContent = error.message;
+      } finally {
+        qrButton.disabled = false;
       }
     });
 

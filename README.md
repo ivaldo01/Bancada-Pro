@@ -59,7 +59,11 @@ Na ficha da OS, a seção **Publicar no portal da OS** permite escrever a nota p
 
 Configure no desktop `BANCADA_PORTAL_URL` com o endereço HTTPS do hub e `BANCADA_PORTAL_PUBLICATION_TOKEN` com um segredo de ao menos 32 caracteres. Configure na Vercel o mesmo segredo para a função de publicação e `UPSTASH_REDIS_PUBLICATION_TOKEN` com uma credencial de escrita no Redis da publicação. O token de leitura público continua apenas no servidor e separado da credencial de publicação.
 
-A aprovação de orçamento e a inclusão do link em avisos automáticos do WhatsApp seguem nas próximas entregas do portal.
+Para incluir o link no WhatsApp, aprove um segundo modelo de utilidade em `pt_BR`, com um parâmetro de corpo para o código da OS e um botão de URL dinâmica no índice 0. Exemplo de corpo: “Acompanhe a sua ordem {{1}} pelo botão abaixo.” Use no botão o prefixo `https://<hub>/os/` seguido da variável do modelo. Configure no desktop `WHATSAPP_PORTAL_TEMPLATE` com o nome desse modelo e `WHATSAPP_PORTAL_LINK_PREFIX` com o mesmo prefixo, sem a variável.
+
+Após uma publicação confirmada, a estação enfileira o link para o cliente autorizado. Atualizações do mesmo link não repetem o aviso, e a revogação cancela envios ainda na fila. A ficha oferece **Mostrar QR Code** para o link publicado. O QR da ficha serve para acompanhamento público; a etiqueta térmica de bancada permanece no plano.
+
+A aprovação de orçamento segue nas próximas entregas do portal.
 
 ## Etapas
 

@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  portalQr: id => ipcRenderer.invoke('desk:portalQr', id),
   portalDetails: id => ipcRenderer.invoke('desk:portalDetails', id),
   changePortal: (id, input) => ipcRenderer.invoke('desk:changePortal', id, input),
   dashboard: () => ipcRenderer.invoke('desk:dashboard'),

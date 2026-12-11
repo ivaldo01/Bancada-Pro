@@ -1,4 +1,5 @@
 const { randomBytes } = require('node:crypto');
+const { createWhatsAppQueue } = require('./whatsapp.cjs');
 const { maxPublicPhotos, validPublicPhoto } = require('./portal/photo-policy.cjs');
 
 function portalClient(env = process.env, request = fetch) {
@@ -32,6 +33,7 @@ function portalClient(env = process.env, request = fetch) {
 }
 
 function createOrderPublication(database, getOrder, client, encodePhoto) {
+  const whatsapp = createWhatsAppQueue(database);
   const state = database.prepare(`
     SELECT orders.tracking_token, publication.origin, publication.published_at,
            publication.selection, publication.busy_until
@@ -116,6 +118,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
         try {
           database.prepare('UPDATE service_orders SET tracking_token = ? WHERE id = ?').run(randomBytes(24).toString('base64url'), id);
           database.prepare('DELETE FROM order_portal_publication WHERE order_id = ?').run(id);
+          whatsapp.cancelPortal(id, token);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -124,10 +127,19 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       } else {
         const { snapshot, selection, timestamp } = payload;
         await client.submit(token, snapshot);
-        database.prepare(`
-          UPDATE order_portal_publication SET published_at = ?, selection = ?
-          WHERE order_id = ? AND busy_until = ?
-        `).run(timestamp, JSON.stringify(selection), id, until);
+        database.exec('BEGIN IMMEDIATE');
+        try {
+          const { changes } = database.prepare(`
+            UPDATE order_portal_publication SET published_at = ?, selection = ?
+            WHERE order_id = ? AND busy_until = ?
+          `).run(timestamp, JSON.stringify(selection), id, until);
+          if (!changes) throw new Error('A publicação mudou durante a atualização. Confira o link atual.');
+          whatsapp.enqueuePortal(id, token, client.origin, timestamp);
+          database.exec('COMMIT');
+        } catch (error) {
+          database.exec('ROLLBACK');
+          throw error;
+        }
       }
       return details(id);
     } finally {
