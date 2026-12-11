@@ -44,6 +44,25 @@ function portalClient(env = process.env, request = fetch) {
   };
 }
 
+function publicRevision(selection, previous) {
+  const noteChanged = selection.note !== (previous?.note ?? '');
+  const before = new Set(previous?.photoIds ?? []);
+  const after = new Set(selection.photoIds);
+  const photoAdded = selection.photoIds.some(id => !before.has(id));
+  const photoRemoved = [...before].some(id => !after.has(id));
+  if (!noteChanged && !photoAdded && !photoRemoved) return null;
+
+  const revision = randomBytes(16).toString('hex');
+  if ((!noteChanged || !selection.note) && !photoAdded) return { revision, summary: null };
+
+  const note = [...selection.note.replace(/[\s\p{Cc}]+/gu, ' ').trim()];
+  const excerpt = note.length > 350 ? `${note.slice(0, 350).join('')}…` : note.join('');
+  const count = after.size;
+  const photos = count === 1 ? 'Há 1 foto no acompanhamento.' : count > 1 ? `Há ${count} fotos no acompanhamento.` : '';
+  const message = excerpt && photos && !/[.!?…:]$/.test(excerpt) ? `${excerpt}.` : excerpt;
+  return { revision, summary: [message, photos].filter(Boolean).join(' ') };
+}
+
 function createOrderPublication(database, getOrder, client, encodePhoto) {
   const whatsapp = createWhatsAppQueue(database);
   const budgets = orderBudget(database);
@@ -145,7 +164,8 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     if (!reserve.get(id, client.origin, until, now)) throw new Error('Já existe uma atualização em andamento para esta OS.');
     try {
       // Reload the token after claiming the order in case another window just revoked it.
-      const { tracking_token: token } = saved(id);
+      const current = saved(id);
+      const token = current.tracking_token;
       if (input === null) {
         const confirmation = await client.submit(token);
         database.exec('BEGIN IMMEDIATE');
@@ -161,6 +181,15 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
         }
       } else {
         const { snapshot, selection, timestamp } = payload;
+        const previousSelection = current.selection ? JSON.parse(current.selection) : null;
+        const publicUpdate = publicRevision(selection, previousSelection);
+        selection.publicRevision = publicUpdate?.revision ?? previousSelection?.publicRevision ?? null;
+        if (snapshot.publicUpdate) {
+          selection.notePublishedAt = previousSelection?.note === selection.note
+            ? previousSelection.notePublishedAt ?? current.published_at ?? timestamp
+            : timestamp;
+          snapshot.publicUpdate.at = selection.notePublishedAt;
+        }
         await client.submit(token, snapshot);
         database.exec('BEGIN IMMEDIATE');
         try {
@@ -174,6 +203,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
           } else {
             whatsapp.enqueuePortal(id, token, client.origin, timestamp);
           }
+          if (publicUpdate) whatsapp.updatePublicNotice(id, token, client.origin, publicUpdate, timestamp);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');

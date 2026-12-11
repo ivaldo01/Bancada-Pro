@@ -31,6 +31,8 @@ function migrateWhatsApp(database) {
       portal_origin TEXT,
       budget_revision TEXT REFERENCES order_budgets(revision),
       total_cents INTEGER,
+      publication_revision TEXT,
+      public_summary TEXT,
       recipient TEXT NOT NULL,
       created_at TEXT NOT NULL,
       state TEXT NOT NULL DEFAULT 'queued',
@@ -61,6 +63,11 @@ function migrateWhatsApp(database) {
       `);
     }
     database.exec('DROP TABLE whatsapp_outbox_legacy');
+  } else if (columns.length && !columns.some(column => column.name === 'publication_revision')) {
+    database.exec(`
+      ALTER TABLE whatsapp_outbox ADD COLUMN publication_revision TEXT;
+      ALTER TABLE whatsapp_outbox ADD COLUMN public_summary TEXT;
+    `);
   }
   database.exec(`
     CREATE INDEX IF NOT EXISTS whatsapp_outbox_pending ON whatsapp_outbox(state, available_at);
@@ -95,7 +102,7 @@ function createWhatsAppQueue(database) {
       database.prepare(`
         UPDATE whatsapp_outbox SET state = 'canceled'
         WHERE order_id = ? AND state = 'queued'
-          AND (kind = 'portal' OR (kind = 'budget_available' AND budget_revision <> ?))
+          AND ((kind = 'portal' AND publication_revision IS NULL) OR (kind = 'budget_available' AND budget_revision <> ?))
       `).run(orderId, budget.revision);
       database.prepare(`
         INSERT INTO whatsapp_outbox
@@ -120,9 +127,24 @@ function createWhatsAppQueue(database) {
       `).run(`approval:${budget.revision}`, budget.revision, budget.totalCents, budget.approvedAt, orderId);
     },
 
+    updatePublicNotice(orderId, token, origin, update, timestamp) {
+      database.prepare(`
+        UPDATE whatsapp_outbox SET state = 'canceled', public_summary = NULL
+        WHERE order_id = ? AND publication_revision IS NOT NULL AND state = 'queued'
+      `).run(orderId);
+      if (!update.summary) return;
+      database.prepare(`
+        INSERT INTO whatsapp_outbox
+          (order_id, kind, event_key, link_token, portal_origin, publication_revision, public_summary, recipient, created_at)
+        SELECT orders.id, 'portal', ?, ?, ?, ?, ?, consent.phone, ? FROM service_orders AS orders
+        JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
+        WHERE orders.id = ? ON CONFLICT(event_key) DO NOTHING
+      `).run(`update:${token}:${update.revision}`, token, origin, update.revision, update.summary, timestamp, orderId);
+    },
+
     cancelPortal(orderId, token) {
       database.prepare(`
-        UPDATE whatsapp_outbox SET state = 'canceled'
+        UPDATE whatsapp_outbox SET state = 'canceled', public_summary = NULL
         WHERE order_id = ? AND link_token = ? AND state = 'queued'
       `).run(orderId, token);
     },
@@ -140,7 +162,7 @@ function createWhatsAppQueue(database) {
       } else {
         database.prepare('DELETE FROM whatsapp_consent WHERE customer_id = ?').run(customerId);
         database.prepare(`
-          UPDATE whatsapp_outbox SET state = 'canceled'
+          UPDATE whatsapp_outbox SET state = 'canceled', public_summary = NULL
           WHERE state = 'queued' AND order_id IN (SELECT id FROM service_orders WHERE customer_id = ?)
         `).run(customerId);
       }
@@ -149,7 +171,8 @@ function createWhatsAppQueue(database) {
     history(orderId) {
       return database.prepare(`
         SELECT messages.created_at, CASE messages.kind
-          WHEN 'portal' THEN 'Link de acompanhamento'
+          WHEN 'portal' THEN CASE WHEN messages.publication_revision IS NOT NULL
+            THEN 'Atualização pública da OS' ELSE 'Link de acompanhamento' END
           WHEN 'budget_available' THEN 'Orçamento disponível'
           WHEN 'budget_approved' THEN 'Orçamento aprovado'
           ELSE history.status END AS status, messages.state
@@ -189,10 +212,11 @@ function createWhatsAppQueue(database) {
 
     async deliverOne(send, now = Date.now()) {
       // A previous process might have stopped after Meta accepted the message.
-      database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain' WHERE state = 'sending' AND available_at <= ?").run(now);
+      database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain', public_summary = NULL WHERE state = 'sending' AND available_at <= ?").run(now);
       const eligible = alias => `(
         ${alias}.kind = 'status'
-        OR (${alias}.kind = 'portal' AND ${alias}.portal_origin = $portal)
+        OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NULL AND ${alias}.portal_origin = $portal)
+        OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NOT NULL AND ${alias}.portal_origin = $update)
         OR (${alias}.kind = 'budget_available' AND ${alias}.portal_origin = $budget)
         OR (${alias}.kind = 'budget_approved' AND $approval = 1)
       )`;
@@ -215,7 +239,7 @@ function createWhatsAppQueue(database) {
         ) RETURNING id, recipient, attempts
       `).get({
         lease: now + 60_000, now, portal: send.portalOrigin ?? '',
-        budget: send.budgetOrigin ?? '', approval: send.approvalConfigured ? 1 : 0,
+        budget: send.budgetOrigin ?? '', update: send.updateOrigin ?? '', approval: send.approvalConfigured ? 1 : 0,
       });
       if (!job) return false;
 
@@ -224,6 +248,8 @@ function createWhatsAppQueue(database) {
                messages.link_token AS portalToken, messages.portal_origin AS portalOrigin,
                messages.kind, messages.budget_revision AS budgetRevision, messages.total_cents AS totalCents,
                json_extract(publication.selection, '$.budgetRevision') AS publishedRevision,
+               messages.publication_revision AS updateRevision, messages.public_summary AS publicSummary,
+               json_extract(publication.selection, '$.publicRevision') AS currentUpdateRevision,
                orders.tracking_token AS currentToken, publication.published_at AS publishedAt
         FROM whatsapp_outbox AS messages
         JOIN service_orders AS orders ON orders.id = messages.order_id
@@ -235,19 +261,22 @@ function createWhatsAppQueue(database) {
 
       const validLink = !event.portalToken || (event.portalToken === event.currentToken && event.publishedAt);
       const validBudget = event.kind !== 'budget_available' || event.budgetRevision === event.publishedRevision;
-      const result = validLink && validBudget && event.authorizedPhone === job.recipient
+      const validUpdate = !event.updateRevision || (event.updateRevision === event.currentUpdateRevision && event.publicSummary);
+      const result = validLink && validBudget && validUpdate && event.authorizedPhone === job.recipient
         ? await send({
           orderId: event.orderId, status: event.status, recipient: job.recipient,
           portalToken: event.portalToken, portalOrigin: event.portalOrigin, kind: event.kind, totalCents: event.totalCents,
+          publicSummary: event.publicSummary,
         }).catch(() => ({ state: 'uncertain' }))
         : { state: 'canceled' };
       let state = result.state;
       const nextAttempt = now + Math.min(60 * 60_000, 30_000 * 2 ** job.attempts);
       if (state === 'retry') state = job.attempts < 8 ? 'queued' : 'failed';
       database.prepare(`
-        UPDATE whatsapp_outbox SET state = ?, provider_id = ?, available_at = ?
-        WHERE id = ? AND state = 'sending'
-      `).run(state, result.providerId ?? null, state === 'queued' ? nextAttempt : now, job.id);
+        UPDATE whatsapp_outbox SET state = $state, provider_id = $provider, available_at = $available,
+          public_summary = CASE WHEN $state = 'queued' THEN public_summary ELSE NULL END
+        WHERE id = $id AND state = 'sending'
+      `).run({ state, provider: result.providerId ?? null, available: state === 'queued' ? nextAttempt : now, id: job.id });
       return true;
     },
   };
@@ -262,6 +291,7 @@ function metaSender(env = process.env, request = fetch) {
       || !/^[a-z0-9_]+$/.test(template ?? '')) return null;
 
   const portalTemplate = env.WHATSAPP_PORTAL_TEMPLATE;
+  const updateTemplate = env.WHATSAPP_PUBLIC_UPDATE_TEMPLATE;
   const budgetTemplate = env.WHATSAPP_BUDGET_TEMPLATE;
   const approvalTemplate = env.WHATSAPP_BUDGET_APPROVED_TEMPLATE;
   const validTemplate = value => /^[a-z0-9_]+$/.test(value ?? '');
@@ -274,18 +304,18 @@ function metaSender(env = process.env, request = fetch) {
   }
 
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents }) => {
+  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents, publicSummary }) => {
     const code = `OS-${String(orderId).padStart(6, '0')}`;
     const label = status === 'Pronta' ? 'Pronta para retirada' : status;
     const budget = kind === 'budget_available' || kind === 'budget_approved';
     if (budget && (!Number.isSafeInteger(totalCents) || totalCents <= 0)) return { state: 'failed' };
 
     const name = kind === 'budget_approved' ? approvalTemplate : kind === 'budget_available'
-      ? budgetTemplate : portalToken ? portalTemplate : template;
+      ? budgetTemplate : publicSummary ? updateTemplate : portalToken ? portalTemplate : template;
     if (!validTemplate(name) || (portalToken && (!linkOrigin || linkOrigin !== portalOrigin
         || !/^[A-Za-z0-9_-]{32}$/.test(portalToken)))) return { state: 'failed' };
 
-    const values = budget ? [code, money.format(totalCents / 100)] : portalToken ? [code] : [code, label];
+    const values = budget ? [code, money.format(totalCents / 100)] : publicSummary ? [code, publicSummary] : portalToken ? [code] : [code, label];
     const components = [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }];
     if (portalToken) {
       components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: portalToken }] });
@@ -321,6 +351,7 @@ function metaSender(env = process.env, request = fetch) {
     return typeof providerId === 'string' && providerId ? { state: 'accepted', providerId } : { state: 'uncertain' };
   };
   send.portalOrigin = validTemplate(portalTemplate) ? linkOrigin : null;
+  send.updateOrigin = validTemplate(updateTemplate) ? linkOrigin : null;
   send.budgetOrigin = validTemplate(budgetTemplate) ? linkOrigin : null;
   send.approvalConfigured = validTemplate(approvalTemplate);
   return send;

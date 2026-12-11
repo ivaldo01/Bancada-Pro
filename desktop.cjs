@@ -108,6 +108,7 @@ app.whenReady().then(() => {
     value: {
       configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
       portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
+      publicUpdatesConfigured: Boolean(desk && sender?.updateOrigin),
       budgetNotificationsConfigured: Boolean(desk && sender?.budgetOrigin && sender?.approvalConfigured),
     },
   }));

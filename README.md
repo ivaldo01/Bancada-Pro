@@ -69,6 +69,8 @@ Para enviar orçamentos pelo WhatsApp, configure `WHATSAPP_BUDGET_TEMPLATE` com 
 
 A publicação enfileira um aviso com valor e botão de acompanhamento para o cliente autorizado. Se o orçamento for substituído, avisos antigos ainda pendentes são cancelados. Quando a aprovação entra no SQLite, um único aviso de confirmação é enfileirado. Se publicar uma OS com orçamento, o aviso de orçamento já inclui o link. Em ordens publicadas antes desta versão, use **Atualizar publicação** uma vez para registrar a revisão no monitoramento automático. Os adicionais opcionais seguem no plano.
 
+Para avisar sobre notas e fotos públicas, configure `WHATSAPP_PUBLIC_UPDATE_TEMPLATE` com um modelo de utilidade aprovado em `pt_BR`. Use dois parâmetros de corpo (código da OS e resumo da atualização) e um botão de URL dinâmica no índice 0 com o prefixo `WHATSAPP_PORTAL_LINK_PREFIX`. A notificação entra na fila quando o hub confirma uma nota nova ou alterada, ou quando são incluídas fotos. A mensagem usa até 350 caracteres da nota, indica as fotos disponíveis e direciona ao conteúdo completo pelo link. Se o conteúdo for substituído, retirado ou o link for revogado, o aviso anterior que ainda está na fila é cancelado.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.
