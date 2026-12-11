@@ -12,6 +12,7 @@ const assets = new Map([
   ['/service-desk.js', ['ui/service-desk.js', 'text/javascript; charset=utf-8']],
   ['/kanban.js', ['ui/kanban.js', 'text/javascript; charset=utf-8']],
   ['/dashboard.js', ['ui/dashboard.js', 'text/javascript; charset=utf-8']],
+  ['/inventory.js', ['ui/inventory.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['ui/app.js', 'text/javascript; charset=utf-8']],
 ]);
 

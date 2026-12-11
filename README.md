@@ -83,6 +83,12 @@ A publicação enfileira um aviso com valor e botão de acompanhamento para o cl
 
 Para avisar sobre notas e fotos públicas, configure `WHATSAPP_PUBLIC_UPDATE_TEMPLATE` com um modelo de utilidade aprovado em `pt_BR`. Use dois parâmetros de corpo (código da OS e resumo da atualização) e um botão de URL dinâmica no índice 0 com o prefixo `WHATSAPP_PORTAL_LINK_PREFIX`. A notificação entra na fila quando o hub confirma uma nota nova ou alterada, ou quando são incluídas fotos. A mensagem usa até 350 caracteres da nota, indica as fotos disponíveis e direciona ao conteúdo completo pelo link. Se o conteúdo for substituído, retirado ou o link for revogado, o aviso anterior que ainda está na fila é cancelado.
 
+## Estoque e peças
+
+Em **Estoque e peças**, cadastre cada item com código único, nome e estoque mínimo. Registre as entradas e saídas manuais e consulte as 50 últimas movimentações. O saldo inicial é zero e o sistema bloqueia saídas que deixariam o estoque negativo.
+
+Na ficha da OS ou no Kanban, abra **Peças usadas na OS** para baixar peças aplicadas naquele reparo. Um estorno devolve as unidades ao estoque e preserva o registro da baixa original. A OS entregue ou cancelada precisa ser reaberta para novas baixas. O estoque e o histórico ficam no SQLite da estação.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.

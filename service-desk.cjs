@@ -1,5 +1,6 @@
 const { randomBytes } = require('node:crypto');
 const { createWhatsAppQueue, migrateWhatsApp } = require('./whatsapp.cjs');
+const { createInventory, migrateInventory } = require('./inventory.cjs');
 const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
@@ -95,8 +96,9 @@ function migrateServiceDesk(database) {
     database.exec('ALTER TABLE order_portal_publication ADD COLUMN budget_check_after INTEGER NOT NULL DEFAULT 0');
   }
   migrateWhatsApp(database);
+  migrateInventory(database);
   database.exec(`
-    UPDATE app_settings SET value = '12' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11');
+    UPDATE app_settings SET value = '13' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12');
     COMMIT;
   `);
 }
@@ -175,6 +177,7 @@ function createServiceDesk(database) {
   `;
 
   return {
+    ...createInventory(database, { field, identifier, transaction }),
     dashboard: () => readDashboard(database),
 
     saveBudget(id, items) {

@@ -392,3 +392,11 @@ form label.consent-choice { display: flex; align-items: center; }
 @media (max-width: 680px) {
   .budget-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.inventory-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+.stock-low { display: inline-block; background: #faf0d8; color: #61440e; border-radius: 5px; padding: 3px 5px; font-weight: 700; }
+.stock-edit { padding: 0; background: none; border: 0; color: #174977; cursor: pointer; text-decoration: underline; font: inherit; }
+[data-order-stock] > p { margin-top: 10px; }
+@media (max-width: 1050px) {
+  .inventory-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
