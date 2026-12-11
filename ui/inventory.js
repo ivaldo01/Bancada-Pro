@@ -1,3 +1,5 @@
+const purchaseCode = id => `PC-${String(id).padStart(6, '0')}`;
+
 const movementLabels = {
   entry: 'Entrada', exit: 'Saída manual', consumption: 'Baixa na OS', reversal: 'Estorno de baixa',
 };
@@ -17,7 +19,8 @@ function movementTable(title, movements, { inOrder = false } = {}) {
       return row.reversed_by ? 'Estornado' : `<button class="publication-revoke" type="button" data-reverse-part="${row.id}">Estornar</button>`;
     }]);
   } else {
-    columns.push(['OS', row => row.order_id ? `<a class="text-link code" href="#ordens/${row.order_id}">${orderCode(row.order_id)}</a>` : '—']);
+    columns.push(['Origem', row => row.order_id ? `<a class="text-link code" href="#ordens/${row.order_id}">${orderCode(row.order_id)}</a>`
+      : row.purchase_id ? `<span class="code">${purchaseCode(row.purchase_id)}</span>` : '—']);
   }
   return table(title, movements, columns, 'Nenhuma movimentação registrada.');
 }
@@ -74,16 +77,65 @@ function purchasesSection(purchases) {
       ${table(escapeHtml(group.name), group.items, [
         ['Código', row => escapeHtml(row.sku)], ['Peça', row => escapeHtml(row.name)],
         ['Saldo', row => row.balance], ['Mínimo', row => row.minimum], ['Pendente em OS', row => row.waiting],
-        ['Quantidade sugerida', row => row.suggested],
+        ['Em pedido', row => row.on_order], ['Quantidade sugerida', row => row.suggested],
       ], '')}
       <div class="publication-actions">
         <button class="primary-button" type="button" data-purchase-copy="${group.id ?? ''}">Copiar lista</button>
         ${group.phone ? `<button class="primary-button" type="button" data-purchase-whatsapp="${group.id}">Abrir no WhatsApp</button>` : ''}
-      </div>`).join('') || '<p>Nenhuma peça precisa de reposição.</p>'}
+      </div>
+      ${group.id == null ? '' : `<details class="purchase-entry">
+        <summary>Registrar pedido</summary>
+        <p>Confirme as quantidades pedidas. Use zero para tirar uma peça deste pedido.</p>
+        ${form('Itens do pedido', 'createPurchaseOrder', `
+          <input type="hidden" name="supplierId" value="${group.id}">
+          ${group.items.map(item => `<input type="hidden" name="suggested-${item.id}" value="${item.suggested}">
+          <label>${escapeHtml(item.sku)} · ${escapeHtml(item.name)}
+            <input name="item-${item.id}" type="number" min="0" max="${Math.min(2147483647, item.suggested)}" step="1"
+              value="${Math.min(2147483647, item.suggested)}" required></label>`).join('')}
+          ${textInput('Referência do fornecedor', 'reference', 120)}
+        `, 'Salvar pedido em aberto')}
+      </details>`}`).join('') || '<p>Nenhuma peça precisa de reposição.</p>'}
   </details>`;
 }
 
-function inventoryContent({ parts, movements, suppliers, purchases }) {
+function purchaseOrdersSection(orders, openOrderId) {
+  return `<details class="card desk-card portal-publication" data-purchase-orders-section>
+    <summary>Pedidos registrados</summary>
+    <p class="desk-feedback" role="status" data-purchase-orders-feedback></p>
+    ${orders.map(order => {
+      const pending = !order.canceled_at && order.pending > 0;
+      const status = order.canceled_at ? (order.received ? 'Saldo cancelado' : 'Cancelado')
+        : !pending ? 'Recebido' : order.received ? 'Recebido parcialmente' : 'Em aberto';
+      return `<details class="purchase-entry" data-purchase-order="${order.id}"${order.id === openOrderId ? ' open' : ''}>
+        <summary><span class="code">${purchaseCode(order.id)}</span> · ${escapeHtml(order.supplier)} · ${status}</summary>
+        <p>${dateTime.format(new Date(order.created_at))}${order.reference ? ` · Ref. ${escapeHtml(order.reference)}` : ''}</p>
+        ${table('Itens do pedido', order.items, [
+          ['Peça', item => `${escapeHtml(item.sku)} · ${escapeHtml(item.name)}`],
+          ['Pedidos', item => item.ordered],
+          ['Recebidos', item => item.received],
+          [order.canceled_at ? 'Cancelados' : 'Pendentes', item => item.pending],
+          ['Receber', item => pending && item.pending ? `
+            <form class="purchase-receive" data-action="receivePurchaseItem">
+              <input type="hidden" name="itemId" value="${item.id}">
+              <input type="hidden" name="purchaseId" value="${order.id}">
+              <input type="hidden" name="expectedReceived" value="${item.received}">
+              <input type="number" name="quantity" min="1" max="${item.pending}" step="1" required
+                aria-label="Quantidade recebida de ${escapeHtml(item.name)}" placeholder="${item.pending}">
+              <button class="primary-button" type="submit">Receber</button>
+              <p class="form-message" role="alert"></p>
+            </form>` : '—'],
+        ], '')}
+        ${pending ? `<div class="publication-actions">
+          <button class="primary-button" type="button" data-order-copy="${order.id}">Copiar saldo</button>
+          ${order.phone ? `<button class="primary-button" type="button" data-order-whatsapp="${order.id}">Abrir no WhatsApp</button>` : ''}
+          <button class="publication-revoke" type="button" data-cancel-purchase="${order.id}">Cancelar saldo pendente</button>
+        </div>` : ''}
+      </details>`;
+    }).join('') || '<p>Nenhum pedido registrado.</p>'}
+  </details>`;
+}
+
+function inventoryContent({ parts, movements, suppliers, purchases, purchaseOrders }, openOrderId) {
   const catalog = table('Peças cadastradas', parts, [
     ['Código', row => `<span class="code">${escapeHtml(row.sku)}</span>`],
     ['Peça', row => escapeHtml(row.name)], ['Fornecedor', row => escapeHtml(row.supplier || '—')], ['Saldo', row => row.balance], ['Mínimo', row => row.minimum],
@@ -103,7 +155,7 @@ function inventoryContent({ parts, movements, suppliers, purchases }) {
   `, 'Registrar movimento') : '';
 
   return `<section class="inventory-layout" aria-label="Controle de estoque">
-    <div>${catalog}${purchasesSection(purchases)}${movementTable('Últimas movimentações', movements)}</div>
+    <div>${catalog}${purchasesSection(purchases)}${purchaseOrdersSection(purchaseOrders, openOrderId)}${movementTable('Últimas movimentações', movements)}</div>
     <div><button class="stock-edit" type="button" data-new-stock-part hidden>Novo cadastro</button>${partForm(suppliers)}${adjustment}${supplierSection(suppliers)}</div>
   </section>`;
 }
@@ -137,14 +189,18 @@ async function renderInventory(current) {
     return;
   }
 
-  async function load(feedback = '') {
+  async function load(feedback = '', openOrderId = null) {
+    const purchaseOrdersOpen = content.querySelector('[data-purchase-orders-section]')?.open ?? false;
+    const expanded = content.querySelector('[data-purchase-order][open]');
+    const selectedOrder = openOrderId ?? (expanded ? Number(expanded.dataset.purchaseOrder) : null);
     const suppliersOpen = content.querySelector('[data-supplier-section]')?.open ?? false;
     const purchasesOpen = content.querySelector('[data-purchase-section]')?.open ?? false;
     const data = await deskCall('inventory');
     if (!active()) return;
-    content.innerHTML = `<h1>Estoque e peças</h1><p class="desk-feedback" role="status">${escapeHtml(feedback)}</p>${inventoryContent(data)}`;
+    content.innerHTML = `<h1>Estoque e peças</h1><p class="desk-feedback" role="status">${escapeHtml(feedback)}</p>${inventoryContent(data, selectedOrder)}`;
     content.querySelector('[data-supplier-section]').open = suppliersOpen;
     content.querySelector('[data-purchase-section]').open = purchasesOpen;
+    content.querySelector('[data-purchase-orders-section]').open = purchaseOrdersOpen || Boolean(openOrderId);
     bindInventoryForms(content, async (action, values) => {
       if (action === 'savePart') {
         await deskCall(action, {
@@ -153,6 +209,21 @@ async function renderInventory(current) {
         });
       } else if (action === 'saveSupplier') {
         await deskCall(action, { id: values.id ? Number(values.id) : null, name: values.name, phone: values.phone });
+      } else if (action === 'createPurchaseOrder') {
+        const items = Object.entries(values)
+          .filter(([name, count]) => name.startsWith('item-') && Number(count) > 0)
+          .map(([name, count]) => ({
+            partId: Number(name.slice(5)), quantity: Number(count), expectedSuggested: Number(values[`suggested-${name.slice(5)}`]),
+          }));
+        const id = await deskCall(action, { supplierId: Number(values.supplierId), reference: values.reference, items });
+        if (active()) await load(`Pedido ${purchaseCode(id)} registrado.`, id);
+        return;
+      } else if (action === 'receivePurchaseItem') {
+        await deskCall(action, Number(values.itemId), {
+          quantity: Number(values.quantity), expectedReceived: Number(values.expectedReceived),
+        });
+        if (active()) await load('Recebimento registrado no estoque.', Number(values.purchaseId));
+        return;
       } else {
         await deskCall(action, stockPayload(values));
       }
@@ -200,14 +271,15 @@ async function renderInventory(current) {
         supplierForm.elements.name.focus();
       });
     }
-    for (const button of content.querySelectorAll('[data-purchase-copy], [data-purchase-whatsapp]')) {
+    for (const button of content.querySelectorAll('[data-purchase-copy], [data-purchase-whatsapp], [data-order-copy], [data-order-whatsapp]')) {
       button.addEventListener('click', async () => {
-        const message = content.querySelector('[data-purchase-feedback]');
+        const order = button.dataset.orderCopy ?? button.dataset.orderWhatsapp;
+        const message = content.querySelector(order ? '[data-purchase-orders-feedback]' : '[data-purchase-feedback]');
         const selected = button.dataset.purchaseCopy ?? button.dataset.purchaseWhatsapp;
-        const action = button.hasAttribute('data-purchase-copy') ? 'copy' : 'whatsapp';
+        const action = button.hasAttribute('data-purchase-copy') || button.hasAttribute('data-order-copy') ? 'copy' : 'whatsapp';
         button.disabled = true;
         try {
-          await deskCall('purchaseMessage', selected ? Number(selected) : null, action);
+          await deskCall('purchaseMessage', selected ? Number(selected) : null, action, order ? Number(order) : null);
           if (active()) message.textContent = action === 'copy' ? 'Lista copiada.' : 'Revise a lista no WhatsApp antes de enviar.';
         } catch (error) {
           if (active()) message.textContent = error.message;
@@ -216,6 +288,23 @@ async function renderInventory(current) {
         }
       });
     }
+    for (const button of content.querySelectorAll('[data-cancel-purchase]')) {
+      button.addEventListener('click', async () => {
+        if (!window.confirm('Cancelar apenas as unidades pendentes deste pedido?')) return;
+        const id = Number(button.dataset.cancelPurchase);
+        const message = content.querySelector('[data-purchase-orders-feedback]');
+        button.disabled = true;
+        try {
+          await deskCall('cancelPurchaseOrder', id);
+          if (active()) await load('Saldo pendente cancelado.', id);
+        } catch (error) {
+          if (active()) message.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+
   }
 
   try {

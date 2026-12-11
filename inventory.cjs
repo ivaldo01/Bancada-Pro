@@ -1,3 +1,4 @@
+const { createPurchaseOrders, migratePurchaseOrders } = require('./purchase-orders.cjs');
 const { whatsappNumber } = require('./whatsapp.cjs');
 
 const maxQuantity = 2_147_483_647;
@@ -41,11 +42,15 @@ function migrateInventory(database) {
       PRIMARY KEY (order_id, part_id)
     ) STRICT;
   `);
+  migratePurchaseOrders(database);
   if (!database.prepare('PRAGMA table_info(stock_parts)').all().some(column => column.name === 'supplier_id')) {
     database.exec('ALTER TABLE stock_parts ADD COLUMN supplier_id INTEGER REFERENCES stock_suppliers(id)');
   }
   if (!database.prepare('PRAGMA table_info(stock_movements)').all().some(column => column.name === 'satisfied_need')) {
     database.exec('ALTER TABLE stock_movements ADD COLUMN satisfied_need INTEGER NOT NULL DEFAULT 0 CHECK (satisfied_need >= 0)');
+  }
+  if (!database.prepare('PRAGMA table_info(stock_movements)').all().some(column => column.name === 'purchase_item_id')) {
+    database.exec('ALTER TABLE stock_movements ADD COLUMN purchase_item_id INTEGER REFERENCES purchase_order_items(id)');
   }
 }
 
@@ -71,19 +76,20 @@ function createInventory(database, { field, identifier, transaction }) {
     RETURNING balance
   `);
   const append = database.prepare(`
-    INSERT INTO stock_movements (part_id, order_id, kind, delta, balance_after, note, reversal_of, satisfied_need)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO stock_movements (part_id, order_id, kind, delta, balance_after, note, reversal_of, satisfied_need, purchase_item_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const movementView = `
     SELECT movements.id, movements.order_id, movements.kind, movements.delta, movements.balance_after,
            movements.note, movements.created_at, parts.sku, parts.name,
-           reversal.id AS reversed_by
+           reversal.id AS reversed_by, purchased.purchase_id
     FROM stock_movements AS movements
     JOIN stock_parts AS parts ON parts.id = movements.part_id
     LEFT JOIN stock_movements AS reversal ON reversal.reversal_of = movements.id
+    LEFT JOIN purchase_order_items AS purchased ON purchased.id = movements.purchase_item_id
   `;
 
-  function movement({ partId, orderId = null, kind, delta, note, reversalOf = null, satisfiedNeed = 0 }) {
+  function movement({ partId, orderId = null, kind, delta, note, reversalOf = null, satisfiedNeed = 0, purchaseItemId = null }) {
     const part = adjust.get(delta, partId, delta, maxQuantity);
     if (!part) {
       if (!database.prepare('SELECT 1 FROM stock_parts WHERE id = ?').get(partId)) {
@@ -91,7 +97,7 @@ function createInventory(database, { field, identifier, transaction }) {
       }
       throw new Error(delta < 0 ? 'Saldo insuficiente para a baixa.' : 'A entrada excede o limite de saldo da peça.');
     }
-    return append.run(partId, orderId, kind, delta, part.balance, note, reversalOf, satisfiedNeed).lastInsertRowid;
+    return append.run(partId, orderId, kind, delta, part.balance, note, reversalOf, satisfiedNeed, purchaseItemId).lastInsertRowid;
   }
 
   const currentNeed = database.prepare('SELECT quantity FROM order_part_needs WHERE order_id = ? AND part_id = ?');
@@ -113,16 +119,21 @@ function createInventory(database, { field, identifier, transaction }) {
         SELECT needs.part_id, sum(needs.quantity) AS waiting
         FROM order_part_needs AS needs JOIN service_orders AS orders ON orders.id = needs.order_id
         WHERE orders.status = 'Aguardando peça' GROUP BY needs.part_id
+      ), incoming AS (
+        SELECT items.part_id, sum(items.ordered - items.received) AS on_order
+        FROM purchase_order_items AS items JOIN purchase_orders AS purchase ON purchase.id = items.purchase_id
+        WHERE purchase.canceled_at IS NULL AND items.ordered > items.received GROUP BY items.part_id
       ), quantities AS (
         SELECT parts.id, parts.sku, parts.name, parts.balance, parts.minimum, parts.supplier_id,
                suppliers.name AS supplier, suppliers.phone AS supplier_phone,
-               coalesce(demand.waiting, 0) AS waiting
+               coalesce(demand.waiting, 0) AS waiting, coalesce(incoming.on_order, 0) AS on_order
         FROM stock_parts AS parts
         LEFT JOIN demand ON demand.part_id = parts.id
+        LEFT JOIN incoming ON incoming.part_id = parts.id
         LEFT JOIN stock_suppliers AS suppliers ON suppliers.id = parts.supplier_id
       )
-      SELECT *, minimum + waiting - balance AS suggested
-      FROM quantities WHERE minimum + waiting > balance
+      SELECT *, minimum + waiting - balance - on_order AS suggested
+      FROM quantities WHERE minimum + waiting > balance + on_order
       ORDER BY supplier IS NULL, supplier COLLATE NOCASE, name COLLATE NOCASE, id
     `).all();
     const groups = new Map();
@@ -135,12 +146,16 @@ function createInventory(database, { field, identifier, transaction }) {
     return [...groups.values()];
   }
 
+  const purchases = createPurchaseOrders(database, { field, identifier, transaction, quantity, purchaseList, movement });
   return {
+    ...purchases,
+
     inventory() {
       return {
         parts: parts.all(),
         suppliers: suppliers.all(),
         purchases: purchaseList(),
+        purchaseOrders: purchases.purchaseOrders(),
         movements: database.prepare(`${movementView} ORDER BY movements.id DESC LIMIT 50`).all(),
       };
     },

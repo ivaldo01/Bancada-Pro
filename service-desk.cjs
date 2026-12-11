@@ -98,7 +98,7 @@ function migrateServiceDesk(database) {
   migrateWhatsApp(database);
   migrateInventory(database);
   database.exec(`
-    UPDATE app_settings SET value = '14' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13');
+    UPDATE app_settings SET value = '15' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14');
     COMMIT;
   `);
 }
