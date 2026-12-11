@@ -15,10 +15,60 @@ const exampleOrders = [
   { id: 106, model: 'iPhone 13 Pro', customer: 'Marina Lopes', status: 'Aguardando aprovação', reported_issue: 'A tela trincou após uma queda.' },
   { id: 105, model: 'Samsung Galaxy A55', customer: 'Rafael Costa', status: 'Em reparo', reported_issue: 'O aparelho não carrega.' },
   { id: 104, model: 'Dell Inspiron 15', customer: 'Pedro Lima', status: 'Pronta', reported_issue: 'O teclado apresenta teclas intermitentes.' },
-].map(order => ({ ...order, created_at: '2026-12-09T14:30:00Z' }));
+].map((order, index) => ({
+  ...order,
+  created_at: '2026-12-09T14:30:00Z',
+  technician: ['Luana Martins', 'Lucas Fernandes', 'Lucas Fernandes', ''][index],
+  due_date: sampleDueDate([2, 0, -1, 1][index]),
+}));
 
 let kanbanSearch = '';
 let includeClosedOrders = false;
+let kanbanTechnician = '';
+
+function localDateKey(date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function sampleDueDate(offset) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return localDateKey(date);
+}
+
+function slaLabel(order, today) {
+  if (order.status === 'Pronta') return { text: 'Pronta para retirada', tone: 'complete' };
+  if (closedStatuses.has(order.status)) return { text: order.status, tone: 'neutral' };
+  if (!order.due_date) return { text: 'Sem previsão', tone: 'neutral' };
+
+  // Subtract calendar dates so daylight saving cannot change the day count.
+  const dayCount = (Date.parse(order.due_date) - Date.parse(today)) / 86_400_000;
+  if (dayCount === 0) return { text: 'Vence hoje', tone: 'today' };
+  const days = Math.abs(dayCount);
+  const unit = days === 1 ? 'dia' : 'dias';
+  return dayCount < 0
+    ? { text: `Atraso de ${days} ${unit}`, tone: 'late' }
+    : { text: `${days} ${unit} restante${days === 1 ? '' : 's'}`, tone: 'on-time' };
+}
+
+function technicianKey(name) {
+  return name ? `tech:${name.toLocaleLowerCase('pt-BR')}` : 'unassigned';
+}
+
+function technicianOptions(orders) {
+  const names = new Map();
+  for (const { technician } of orders) {
+    if (technician) names.set(technicianKey(technician), technician);
+  }
+  if (kanbanTechnician && kanbanTechnician !== 'unassigned' && !names.has(kanbanTechnician)) {
+    kanbanTechnician = '';
+  }
+  const sorted = [...names].sort(([, first], [, second]) => first.localeCompare(second, 'pt-BR'));
+  return [['', 'Todos os técnicos'], ['unassigned', 'Sem técnico'], ...sorted]
+    .map(([key, label]) => option(key, label, key === kanbanTechnician)).join('');
+}
 
 function normalizeSearch(value) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR');
@@ -36,6 +86,10 @@ function boardMarkup() {
               <span>Pesquisar OS</span>
               <input type="search" placeholder="Código, cliente ou aparelho" value="${escapeHtml(kanbanSearch)}">
             </label>
+            <label class="kanban-search">
+              <span>Técnico</span>
+              <select data-technician-filter disabled><option>Todos os técnicos</option></select>
+            </label>
             ${preview ? '' : '<a class="primary-button kanban-new" href="#ordens">+ Nova OS</a>'}
           </div>
         </header>
@@ -52,22 +106,29 @@ function boardMarkup() {
     </div>`;
 }
 
-function kanbanCard(order, selectedId) {
+function kanbanCard(order, selectedId, today) {
+  const sla = slaLabel(order, today);
   return `<a class="kanban-card" href="#bancada/${order.id}"${order.id === selectedId ? ' aria-current="true"' : ''}>
     <span class="kanban-code code">${orderCode(order.id)}</span>
     <strong>${escapeHtml(order.model)}</strong>
     <span class="kanban-customer">${escapeHtml(order.customer)}</span>
+    <span class="kanban-technician">${escapeHtml(order.technician || 'Sem técnico')}</span>
+    <span class="kanban-deadline">
+      <span class="sla-badge sla-${sla.tone}">${escapeHtml(sla.text)}</span>
+      ${order.due_date ? `<span class="code">${escapeHtml(displayDueDate(order.due_date))}</span>` : ''}
+    </span>
   </a>`;
 }
 
 function updateKanbanColumns(board, { orders, statuses }, selectedId) {
   const terms = normalizeSearch(kanbanSearch.trim()).split(/\s+/).filter(Boolean);
   const visibleStatuses = statuses.filter(status => includeClosedOrders || !closedStatuses.has(status));
+  const today = localDateKey(new Date());
   const groups = new Map(visibleStatuses.map(status => [status, []]));
 
   for (const order of orders) {
     const group = groups.get(order.status);
-    if (!group) continue;
+    if (!group || (kanbanTechnician && technicianKey(order.technician) !== kanbanTechnician)) continue;
     const text = normalizeSearch(`${orderCode(order.id)} #${order.id} ${order.customer} ${order.model}`);
     if (terms.every(term => text.includes(term))) group.push(order);
   }
@@ -81,7 +142,7 @@ function updateKanbanColumns(board, { orders, statuses }, selectedId) {
         <span class="code" aria-label="${group.length} ordens">${String(group.length).padStart(2, '0')}</span>
       </header>
       <div class="kanban-stack">
-        ${group.length ? group.map(order => kanbanCard(order, selectedId)).join('') : '<p>Nenhuma OS</p>'}
+        ${group.length ? group.map(order => kanbanCard(order, selectedId, today)).join('') : '<p>Nenhuma OS</p>'}
       </div>
     </section>`).join('');
 }
@@ -106,6 +167,7 @@ async function renderKanban(id, current, feedback) {
   }
 
   const search = board.querySelector('input[type="search"]');
+  const technician = board.querySelector('[data-technician-filter]');
   const closed = board.querySelector('input[type="checkbox"]');
   search.addEventListener('input', () => { kanbanSearch = search.value; });
   closed.addEventListener('change', () => { includeClosedOrders = closed.checked; });
@@ -113,6 +175,12 @@ async function renderKanban(id, current, feedback) {
   function loadBoard(data) {
     if (!routeIsCurrent()) return;
     const update = () => updateKanbanColumns(board, data, id);
+    technician.innerHTML = technicianOptions(data.orders);
+    technician.disabled = false;
+    technician.addEventListener('change', () => {
+      kanbanTechnician = technician.value;
+      update();
+    });
     search.addEventListener('input', update);
     closed.addEventListener('change', update);
     update();

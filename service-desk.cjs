@@ -66,7 +66,12 @@ function migrateServiceDesk(database) {
       history_id INTEGER PRIMARY KEY REFERENCES order_status_history(id),
       checks TEXT NOT NULL
     ) STRICT;
-    UPDATE app_settings SET value = '3' WHERE key = 'schema_version' IN ('1', '2');
+    CREATE TABLE IF NOT EXISTS order_schedule (
+      order_id INTEGER PRIMARY KEY REFERENCES service_orders(id),
+      technician TEXT NOT NULL,
+      due_date TEXT NOT NULL
+    ) STRICT;
+    UPDATE app_settings SET value = '4' WHERE key = 'schema_version' IN ('1', '2', '3');
     COMMIT;
   `);
 }
@@ -76,6 +81,19 @@ function field(value, label, max, required = false) {
   if (required && !result) throw new Error(`Preencha ${label}.`);
   if (result.length > max) throw new Error(`Limite de ${max} caracteres para ${label}.`);
   return result;
+}
+
+function scheduleFields(input) {
+  const technician = field(input.technician, 'o nome do técnico', 120).replace(/\s+/g, ' ');
+  const dueDate = field(input.dueDate, 'a previsão de entrega', 10);
+  if (dueDate) {
+    const validShape = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(dueDate);
+    const time = Date.parse(`${dueDate}T00:00:00Z`);
+    if (!validShape || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== dueDate) {
+      throw new Error('Informe uma previsão de entrega válida.');
+    }
+  }
+  return [technician, dueDate];
 }
 
 function identifier(value) {
@@ -114,13 +132,19 @@ function createServiceDesk(database) {
   `);
   const exitInsert = database.prepare('INSERT INTO order_exit_checks (history_id, checks) VALUES (?, ?)');
   const photoInsert = database.prepare('INSERT INTO order_photos (order_id, mime_type, bytes) VALUES (?, ?, ?)');
+  const saveSchedule = database.prepare(`
+    INSERT INTO order_schedule (order_id, technician, due_date) VALUES (?, ?, ?)
+    ON CONFLICT (order_id) DO UPDATE SET technician = excluded.technician, due_date = excluded.due_date
+  `);
   const orderDetails = `
     SELECT orders.id, orders.reported_issue, orders.intake_notes, orders.checklist,
            orders.status, orders.created_at, customers.name AS customer,
-           devices.category, devices.model, devices.imei, devices.serial
+           devices.category, devices.model, devices.imei, devices.serial,
+           COALESCE(schedule.technician, '') AS technician, COALESCE(schedule.due_date, '') AS due_date
     FROM service_orders AS orders
     JOIN customers ON customers.id = orders.customer_id
     JOIN devices ON devices.id = orders.device_id
+    LEFT JOIN order_schedule AS schedule ON schedule.order_id = orders.id
   `;
 
   return {
@@ -164,6 +188,7 @@ function createServiceDesk(database) {
       if (!Array.isArray(input.photos) || input.photos.length > maxPhotos) {
         throw new Error(`Anexe até ${maxPhotos} fotos.`);
       }
+      const schedule = scheduleFields(input);
       const photos = input.photos.map(photo => {
         const bytes = photoBytes(photo);
         return { type: photo.type, bytes };
@@ -175,6 +200,7 @@ function createServiceDesk(database) {
         `).run(device.customer_id, input.deviceId, reportedIssue, intakeNotes,
           JSON.stringify([...new Set(input.checklist)]), statuses[0], randomBytes(24).toString('base64url'));
         statusInsert.run(id, statuses[0]);
+        if (schedule.some(Boolean)) saveSchedule.run(id, ...schedule);
         for (const photo of photos) photoInsert.run(id, photo.type, photo.bytes);
         return id;
       });
@@ -191,6 +217,16 @@ function createServiceDesk(database) {
         exitItems, releaseStatuses,
         exitCheck: exit?.checks ? { answers: JSON.parse(exit.checks), createdAt: exit.created_at } : null,
       };
+    },
+
+    updateSchedule(id, input) {
+      const schedule = scheduleFields(input);
+      return transaction(database, () => {
+        if (!database.prepare('SELECT 1 FROM service_orders WHERE id = ?').get(identifier(id))) {
+          throw new Error('Ordem de serviço não encontrada.');
+        }
+        saveSchedule.run(id, ...schedule);
+      });
     },
 
     setStatus(id, status, answers = {}) {

@@ -25,6 +25,8 @@ Na **Bancada (Kanban)**, as ordens são agrupadas por status com contadores por 
 
 Para marcar uma OS como **Pronta para retirada**, confira cada item do checklist de saída. Marque **Não se aplica** para itens que não se enquadram no equipamento ou no serviço. A conferência fica no histórico local e é exigida novamente após reabrir o reparo.
 
+Ao abrir ou editar uma OS, informe o técnico responsável e a previsão de entrega quando disponíveis. No Kanban, selecione um técnico para filtrar as ordens. O indicador de prazo usa dias corridos pela data local da estação e acompanha ordens ativas até ficarem prontas para retirada.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.

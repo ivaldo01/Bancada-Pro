@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('bancada', {
   addDevice: input => ipcRenderer.invoke('desk:addDevice', input),
   addOrder: input => ipcRenderer.invoke('desk:addOrder', input),
   getOrder: id => ipcRenderer.invoke('desk:getOrder', id),
+  updateSchedule: (id, input) => ipcRenderer.invoke('desk:updateSchedule', id, input),
   setStatus: (id, status, answers) => ipcRenderer.invoke('desk:setStatus', id, status, answers),
   saveReceipt: id => ipcRenderer.invoke('desk:saveReceipt', id),
   storageStatus: () => ipcRenderer.invoke('storage:status'),
