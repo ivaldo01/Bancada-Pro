@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { openStorage } = require('../storage.cjs');
-const { createServiceDesk } = require('../service-desk.cjs');
+const { createServiceDesk, migrateServiceDesk } = require('../service-desk.cjs');
 
 function fixture(t) {
   const database = openStorage(':memory:');
@@ -141,4 +141,82 @@ test('receber o pedido integralmente zera a pendência e preserva as OS aguardan
   assert.deepEqual(desk.inventory().purchases, []);
   assert.equal(desk.orderInventory(os).needs[0].quantity, 2);
   assert.throws(() => desk.cancelPurchaseOrder(id), /recebido por completo/);
+});
+
+test('rastreia recebimentos por lote, permite seleção e restaura as origens no estorno', t => {
+  const { desk, order } = fixture(t);
+  const supplierId = desk.saveSupplier({ name: 'Distribuidora' });
+  const partId = desk.savePart({ sku: 'T1', name: 'Tela', minimum: 5, supplierId });
+  const purchaseId = desk.createPurchaseOrder({ supplierId, items: [{ partId, quantity: 5, expectedSuggested: 5 }] });
+  const itemId = desk.purchaseOrders()[0].items[0].id;
+  desk.receivePurchaseItem(itemId, { quantity: 2, expectedReceived: 0, lotCode: 'A1' });
+  desk.receivePurchaseItem(itemId, { quantity: 3, expectedReceived: 2, lotCode: 'B1' });
+  const [first, second] = desk.inventory().lots;
+  const os = order();
+  assert.throws(() => desk.consumePart(os, { partId, lotId: first.id, quantity: 3 }), /Saldo insuficiente no lote/);
+  assert.equal(desk.inventory().parts[0].balance, 5);
+  assert.deepEqual(desk.orderInventory(os).usage, []);
+
+  const selected = desk.consumePart(os, { partId, lotId: second.id, quantity: 1 });
+  assert.equal(desk.orderInventory(os).usage[0].code, 'B1');
+  desk.reverseConsumption(os, selected);
+  const fifo = desk.consumePart(os, { partId, quantity: 3 });
+  const usage = desk.orderInventory(os).usage.filter(row => row.movement_id === fifo);
+  assert.deepEqual(usage.map(row => [row.code, row.quantity, row.supplier, row.purchase_id]), [
+    ['A1', 2, 'Distribuidora', purchaseId], ['B1', 1, 'Distribuidora', purchaseId],
+  ]);
+  assert.equal(usage[0].purchase_date, desk.purchaseOrders()[0].created_at);
+  assert.deepEqual(desk.inventory().lots.map(row => [row.code, row.available]), [['B1', 2]]);
+  desk.reverseConsumption(os, fifo);
+  assert.deepEqual(desk.inventory().lots.map(row => [row.code, row.available]), [['A1', 2], ['B1', 3]]);
+});
+
+test('vincula o RMA à baixa da OS e preserva protocolo, histórico e saldo', t => {
+  const { desk, order } = fixture(t);
+  const supplierId = desk.saveSupplier({ name: 'Distribuidora' });
+  const partId = desk.savePart({ sku: 'T1', name: 'Tela', minimum: 2, supplierId });
+  desk.createPurchaseOrder({ supplierId, items: [{ partId, quantity: 2, expectedSuggested: 2 }] });
+  desk.receivePurchaseItem(desk.purchaseOrders()[0].items[0].id, { quantity: 2, expectedReceived: 0 });
+  const os = order();
+  const other = order();
+  const movement = desk.consumePart(os, { partId, quantity: 2 });
+  const usageId = desk.orderInventory(os).usage[0].id;
+  const request = { usageId, quantity: 2, reason: 'Falha no touch', protocol: 'R-101' };
+  assert.throws(() => desk.openRMA(other, request), /baixa ativa/);
+  const canceled = desk.openRMA(os, request);
+  assert.throws(() => desk.openRMA(os, request), /excede/);
+  assert.throws(() => desk.reverseConsumption(os, movement), /RMA/);
+  desk.updateRMA(os, canceled, { status: 'Cancelado', protocol: 'R-101', resolution: 'Chamado duplicado' });
+  const rma = desk.openRMA(os, request);
+  assert.throws(() => desk.updateRMA(other, rma, { status: 'Em análise' }), /não encontrado/);
+  desk.updateRMA(os, rma, { status: 'Em análise', protocol: 'R-102' });
+  assert.throws(() => desk.updateRMA(os, rma, { status: 'Resolvido' }), /resolução/);
+  desk.updateRMA(os, rma, { status: 'Resolvido', protocol: 'R-102', resolution: 'Crédito confirmado' });
+  const [resolved] = desk.orderInventory(os).rmas;
+  assert.equal(resolved.supplier, 'Distribuidora');
+  assert.deepEqual(resolved.history.map(row => [row.status, row.protocol]), [
+    ['Resolvido', 'R-102'], ['Em análise', 'R-102'], ['Aberto', 'R-101'],
+  ]);
+  assert.throws(() => desk.updateRMA(os, rma, { status: 'Aberto' }), /encerrado/);
+  assert.equal(desk.inventory().parts[0].balance, 0);
+});
+
+test('migra saldos antigos sem atribuir fornecedor e permite estornar baixas anteriores', t => {
+  const database = openStorage(':memory:');
+  t.after(() => database.close());
+  const old = createServiceDesk(database);
+  const customerId = old.addCustomer({ name: 'Cliente' });
+  const deviceId = old.addDevice({ customerId, category: 'Celular', model: 'Aparelho' });
+  const os = old.addOrder({ deviceId, reportedIssue: 'Carga', checklist: [], photos: [] });
+  const partId = old.savePart({ sku: 'T1', name: 'Tela', minimum: 0 });
+  old.adjustStock({ partId, kind: 'entry', quantity: 4 });
+  const movement = old.consumePart(os, { partId, quantity: 1 });
+  database.exec('DROP TABLE stock_rma_history; DROP TABLE stock_rmas; DROP TABLE stock_lot_usage; DROP TABLE stock_lots;');
+  database.exec("UPDATE app_settings SET value = '15' WHERE key = 'schema_version'");
+  migrateServiceDesk(database);
+  const desk = createServiceDesk(database);
+  assert.deepEqual(createServiceDesk(database).inventory().lots.map(row => [row.available, row.entry_id, row.supplier]), [[3, null, null]]);
+  assert.deepEqual(desk.orderInventory(os).usage, []);
+  desk.reverseConsumption(os, movement);
+  assert.equal(desk.inventory().lots.reduce((sum, row) => sum + row.available, 0), 4);
 });

@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('bancada', {
   receivePurchaseItem: (id, input) => ipcRenderer.invoke('desk:receivePurchaseItem', id, input),
   cancelPurchaseOrder: id => ipcRenderer.invoke('desk:cancelPurchaseOrder', id),
   setPartNeed: (id, input) => ipcRenderer.invoke('desk:setPartNeed', id, input),
+  openRMA: (id, input) => ipcRenderer.invoke('desk:openRMA', id, input),
+  updateRMA: (id, rmaId, input) => ipcRenderer.invoke('desk:updateRMA', id, rmaId, input),
   inventory: () => ipcRenderer.invoke('desk:inventory'),
   savePart: input => ipcRenderer.invoke('desk:savePart', input),
   adjustStock: input => ipcRenderer.invoke('desk:adjustStock', input),

@@ -83,6 +83,7 @@ function createPurchaseOrders(database, { field, identifier, transaction, quanti
       identifier(itemId);
       const units = quantity(input.quantity, 1, 'a quantidade recebida');
       const expected = quantity(input.expectedReceived, 0, 'o saldo já recebido');
+      const lotCode = field(input.lotCode, 'o lote informado pelo fornecedor', 120);
       return transaction(database, () => {
         const item = database.prepare(`
           SELECT items.*, orders.canceled_at FROM purchase_order_items AS items
@@ -94,7 +95,7 @@ function createPurchaseOrders(database, { field, identifier, transaction, quanti
 
         movement({
           partId: item.part_id, kind: 'entry', delta: units,
-          note: `Recebimento do pedido ${purchaseCode(item.purchase_id)}`, purchaseItemId: item.id,
+          note: `Recebimento do pedido ${purchaseCode(item.purchase_id)}`, purchaseItemId: item.id, lotCode,
         });
         database.prepare('UPDATE purchase_order_items SET received = received + ? WHERE id = ?').run(units, itemId);
         return item.purchase_id;

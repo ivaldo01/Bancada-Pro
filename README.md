@@ -93,7 +93,11 @@ Cadastre os fornecedores em **Estoque e peças**, com nome e WhatsApp, e associe
 
 A **Lista de compras** agrupa as sugestões por fornecedor. Para cada peça, a sugestão cobre as pendências e recompõe o estoque mínimo, descontando o saldo atual. **Copiar lista** prepara o texto com os produtos e quantidades. **Abrir no WhatsApp** abre o rascunho para revisar e enviar manualmente. Ao confirmar uma compra com o fornecedor, use **Registrar pedido** na lista e informe as quantidades solicitadas. Enquanto estiverem em aberto, as unidades pedidas e ainda não recebidas são descontadas das próximas sugestões.
 
-Em **Pedidos registrados**, lance o recebimento por item. O sistema registra uma entrada vinculada ao pedido e aceita recebimentos parciais. É possível cancelar apenas o saldo ainda pendente. As unidades já recebidas e seus movimentos ficam no estoque. Lotes e RMA seguem em etapas posteriores.
+Em **Pedidos registrados**, lance o recebimento por item. O sistema registra uma entrada vinculada ao pedido e aceita recebimentos parciais. É possível cancelar apenas o saldo ainda pendente. As unidades já recebidas e seus movimentos ficam no estoque. Informe o código do lote da embalagem no recebimento, quando houver. Cada entrada tem seu próprio lote, mesmo que o fornecedor não informe código.
+
+Na OS, em **Peças usadas na OS**, selecione o lote retirado da bancada. Se deixar a seleção no padrão, o sistema distribui a baixa pelos lotes mais antigos com saldo. A origem mostra fornecedor, compra, data e quantidade aplicada. O saldo anterior à rastreabilidade aparece como **Saldo anterior**, sem vínculo com fornecedor.
+
+Para uma peça comprada de fornecedor e aplicada na OS, use **Abrir troca com fornecedor** para registrar motivo, quantidade e protocolo. As alterações de situação e a resolução aparecem no histórico. O RMA não movimenta estoque. Receba uma reposição como nova entrada, se aplicável. Uma baixa com RMA ativo ou resolvido fica bloqueada para estorno.
 
 ## Etapas
 
