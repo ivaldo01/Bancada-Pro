@@ -75,6 +75,7 @@ async function showStorageStatus() {
       const [storage, whatsapp] = await Promise.all([window.bancada.storageStatus(), deskCall('whatsappStatus')]);
       whatsappStatus = whatsapp.configured ? 'WhatsApp automático configurado.' : 'WhatsApp automático aguardando configuração da Meta.';
       whatsappStatus += whatsapp.portalLinksConfigured ? ' Envios de links configurados.' : ' Envios de links aguardando modelo aprovado.';
+      whatsappStatus += whatsapp.budgetNotificationsConfigured ? ' Avisos de orçamento configurados.' : ' Avisos de orçamento aguardando modelos aprovados.';
       whatsappStatus += whatsapp.receiptsConfigured ? ' Consulta de confirmações configurada.' : ' Consulta de confirmações aguardando configuração.';
       status = storage.connected ? 'SQLite conectado' : 'SQLite indisponível';
       document.querySelector('#connection-dot').classList.toggle('connected', storage.connected);

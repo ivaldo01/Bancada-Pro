@@ -61,6 +61,22 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     RETURNING order_id
   `);
 
+  function recordApproval(id, summary) {
+    const approved = budgets.recordApproval(id, summary);
+    if (approved) whatsapp.enqueueApproval(id, approved);
+  }
+
+  function recordSyncedApproval(id, summary) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      recordApproval(id, summary);
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   function saved(id) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
     const row = state.get(id);
@@ -91,7 +107,10 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
         || photoIds.some(photoId => !Number.isSafeInteger(photoId) || !order.photos.some(photo => photo.id === photoId))) {
       throw new Error('Confira a nota e as fotos selecionadas desta ordem.');
     }
-    const selection = { note, includeName: input.includeName === true, photoIds };
+    const selection = {
+      note, includeName: input.includeName === true, photoIds,
+      ...(order.budget ? { budgetRevision: order.budget.revision } : {}),
+    };
     const photos = photoIds.map(photoId => encodePhoto(order.photos.find(photo => photo.id === photoId).bytes));
     if (!photos.every(validPublicPhoto)) throw new Error('Uma foto não pôde ser preparada para o portal.');
 
@@ -134,7 +153,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
           database.prepare('UPDATE service_orders SET tracking_token = ? WHERE id = ?').run(randomBytes(24).toString('base64url'), id);
           database.prepare('DELETE FROM order_portal_publication WHERE order_id = ?').run(id);
           whatsapp.cancelPortal(id, token);
-          budgets.recordApproval(id, confirmation?.budget);
+          recordApproval(id, confirmation?.budget);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -146,11 +165,15 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
         database.exec('BEGIN IMMEDIATE');
         try {
           const { changes } = database.prepare(`
-            UPDATE order_portal_publication SET published_at = ?, selection = ?
+            UPDATE order_portal_publication SET published_at = ?, selection = ?, budget_check_after = 0
             WHERE order_id = ? AND busy_until = ?
           `).run(timestamp, JSON.stringify(selection), id, until);
           if (!changes) throw new Error('A publicação mudou durante a atualização. Confira o link atual.');
-          whatsapp.enqueuePortal(id, token, client.origin, timestamp);
+          if (snapshot.budget && !snapshot.budget.approvedAt) {
+            whatsapp.enqueueBudget(id, token, client.origin, snapshot.budget, timestamp);
+          } else {
+            whatsapp.enqueuePortal(id, token, client.origin, timestamp);
+          }
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -169,11 +192,30 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       throw new Error('Publique a ordem no portal antes de consultar a aprovação.');
     }
     const budget = await client.fetchBudget(row.tracking_token);
-    budgets.recordApproval(id, budget);
+    recordSyncedApproval(id, budget);
     return { budget: budgets.get(id), publishedBudget: budget };
   }
 
-  return { details, change, refreshBudget };
+  async function pollBudget(now = Date.now()) {
+    if (!client) return false;
+    const scheduled = database.prepare(`
+      UPDATE order_portal_publication SET budget_check_after = ?
+      WHERE order_id = (
+        SELECT publication.order_id FROM order_portal_publication AS publication
+        JOIN order_budgets AS budget ON budget.order_id = publication.order_id
+          AND budget.revision = json_extract(publication.selection, '$.budgetRevision')
+        WHERE publication.origin = ? AND publication.published_at IS NOT NULL
+          AND publication.budget_check_after <= ? AND publication.busy_until <= ?
+          AND budget.approved_at IS NULL
+        ORDER BY publication.budget_check_after, publication.order_id LIMIT 1
+      ) RETURNING order_id
+    `).get(now + 60_000, client.origin, now, now);
+    if (!scheduled) return false;
+    await refreshBudget(scheduled.order_id);
+    return true;
+  }
+
+  return { details, change, refreshBudget, pollBudget };
 }
 
 module.exports = { createOrderPublication, portalClient };

@@ -39,8 +39,9 @@ function orderBudget(database) {
     if (!saved || saved.items !== JSON.stringify(budget.items)) {
       throw new Error('A versão aprovada não corresponde ao orçamento registrado nesta estação.');
     }
-    database.prepare('UPDATE order_budgets SET approved_at = ? WHERE order_id = ? AND revision = ? AND approved_at IS NULL')
+    const result = database.prepare('UPDATE order_budgets SET approved_at = ? WHERE order_id = ? AND revision = ? AND approved_at IS NULL')
       .run(budget.approvedAt, id, budget.revision);
+    return result.changes ? budget : null;
   }
 
   return { get, save, recordApproval };
