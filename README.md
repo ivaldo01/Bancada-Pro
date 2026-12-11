@@ -89,6 +89,10 @@ Em **Estoque e peças**, cadastre cada item com código único, nome e estoque m
 
 Na ficha da OS ou no Kanban, abra **Peças usadas na OS** para baixar peças aplicadas naquele reparo. Um estorno devolve as unidades ao estoque e preserva o registro da baixa original. A OS entregue ou cancelada precisa ser reaberta para novas baixas. O estoque e o histórico ficam no SQLite da estação.
 
+Cadastre os fornecedores em **Estoque e peças**, com nome e WhatsApp, e associe um fornecedor preferencial a cada peça. Na OS, registre as quantidades pendentes. Apenas as OS em **Aguardando peça** entram na demanda da lista de compras. Uma baixa vinculada reduz a pendência daquela peça, e o estorno repõe a parte que havia sido atendida.
+
+A **Lista de compras** agrupa as sugestões por fornecedor. Para cada peça, a sugestão cobre as pendências e recompõe o estoque mínimo, descontando o saldo atual. **Copiar lista** prepara o texto com os produtos e quantidades. **Abrir no WhatsApp** abre o rascunho para revisar e enviar manualmente. Pedidos já feitos, lotes e RMA serão registrados em etapas posteriores.
+
 ## Etapas
 
 1. Base desktop, layout claro, navegação e inicialização do SQLite.

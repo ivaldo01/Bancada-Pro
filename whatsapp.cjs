@@ -492,4 +492,4 @@ function metaSender(env = process.env, request = fetch, renderReceipt) {
   return send;
 }
 
-module.exports = { createWhatsAppQueue, metaSender, migrateWhatsApp };
+module.exports = { createWhatsAppQueue, metaSender, migrateWhatsApp, whatsappNumber };

@@ -400,3 +400,5 @@ form label.consent-choice { display: flex; align-items: center; }
 @media (max-width: 1050px) {
   .inventory-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+.tone-parts { background: #67458a; }
