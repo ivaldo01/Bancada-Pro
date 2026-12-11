@@ -31,6 +31,14 @@ Ao abrir ou editar uma OS, informe o técnico responsável e a previsão de entr
 
 O **Dashboard** apresenta as ordens ativas, as que aguardam aprovação, as prontas para retirada e a proporção de ordens ativas com previsão que estão no prazo. O gráfico agrupa entradas e primeiras conclusões nos últimos 7, 30 ou 90 dias. Uma OS entra como concluída quando fica pronta pela primeira vez. A lista permite pesquisar nas 12 últimas ordens.
 
+## Notificações automáticas pelo WhatsApp
+
+Em **Clientes**, registre a autorização de quem quer receber atualizações e cadastre um telefone com DDD ou com código internacional precedido de `+`. Para esses clientes, a abertura e as mudanças de status da OS entram automaticamente na fila do SQLite. Revogar a autorização em **Preferências de WhatsApp** cancela os avisos que ainda estão na fila.
+
+Para ativar o envio pela API oficial da Meta, configure no processo desktop `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION` e `WHATSAPP_STATUS_TEMPLATE`. Use um modelo de utilidade aprovado em `pt_BR`, com dois parâmetros de corpo na ordem código da OS e status. Exemplo de corpo para submeter à aprovação: “Atualização da sua ordem {{1}}. Status: {{2}}.”
+
+A fila é processada com o desktop aberto e online. A ficha da OS mostra a situação de cada aviso. **Aceita pela Meta** indica que a API aceitou o envio. A confirmação de entrega ao destinatário depende da futura integração do webhook. Falhas que permitem tentativa segura são reagendadas; um envio de resultado ambíguo fica como **Envio não confirmado**.
+
 ## Portal de acompanhamento
 
 Para abrir o portal de demonstração, execute `npm run preview` e acesse `http://127.0.0.1:3000/os/demo`. A demonstração usa apenas dados fictícios. O comando `npm run build:portal` gera os arquivos estáticos em `portal-dist`.

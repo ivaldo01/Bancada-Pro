@@ -25,6 +25,7 @@ document.querySelector('#today').textContent = new Intl.DateTimeFormat('pt-BR', 
 
 let renderVersion = 0;
 let deskFeedback;
+let whatsappStatus = 'WhatsApp automático indisponível na prévia.';
 
 function render() {
   const version = ++renderVersion;
@@ -62,6 +63,7 @@ function render() {
     <section class="card module">
       <h2>${active.milestone ? `Disponível na etapa ${active.milestone}` : 'Banco de dados local'}</h2>
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
+      ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
   `;
 }
@@ -70,7 +72,8 @@ async function showStorageStatus() {
   let status = 'Prévia no navegador';
   if (window.bancada) {
     try {
-      const storage = await window.bancada.storageStatus();
+      const [storage, whatsapp] = await Promise.all([window.bancada.storageStatus(), deskCall('whatsappStatus')]);
+      whatsappStatus = whatsapp.configured ? 'WhatsApp automático configurado.' : 'WhatsApp automático aguardando configuração da Meta.';
       status = storage.connected ? 'SQLite conectado' : 'SQLite indisponível';
       document.querySelector('#connection-dot').classList.toggle('connected', storage.connected);
     } catch {
