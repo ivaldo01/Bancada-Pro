@@ -1,0 +1,72 @@
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/portal/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Cinzel;
+  src: url('/portal/fonts/cinzel-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/portal/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  color: #162a43;
+  background: #f4f6f9;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  --navy: #0d2c54;
+  --gold: #e5b54f;
+  --muted: #4d6075;
+  --line: #dae3ed;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.portal-width { width: min(calc(100% - 28px), 650px); margin-inline: auto; }
+.portal-header { background: var(--navy); border-bottom: 3px solid var(--gold); color: #fff; }
+.heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 13px; padding-block: 17px; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand strong, .brand small { display: block; }
+.brand strong { font-size: 18px; line-height: 1.2; }
+.brand small { font: 10px Cinzel, serif; color: #f2d18a; margin-top: 4px; }
+.monogram { display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid var(--gold); border-radius: 10px; color: var(--gold); font: 25px Cinzel, serif; }
+.order-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.order-code, .current-status { border-radius: 20px; padding: 5px 9px; font-size: 11px; }
+.order-code { background: var(--gold); color: var(--navy); font-family: 'JetBrains Mono', monospace; }
+.current-status { background: #08718a; color: white; font-weight: 700; }
+main { padding-block: 19px 24px; }
+h1 { font-size: clamp(21px, 5vw, 29px); letter-spacing: -.04em; margin: 0 0 12px; }
+h2 { font-size: 16px; margin: 0 0 12px; letter-spacing: -.02em; }
+p { margin: 0; line-height: 1.6; font-size: 13px; }
+.example { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.portal-content { display: grid; gap: 12px; }
+.card { border: 1px solid var(--line); border-radius: 13px; background: white; padding: 15px; box-shadow: 0 3px 10px #0d2c5409; }
+.equipment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 10px; margin: 0; }
+.equipment dt, time, .update-byline { color: var(--muted); font-size: 12px; }
+.equipment dd { margin: 3px 0 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.timeline { margin: 0; padding: 0; list-style: none; }
+.timeline li { position: relative; padding-left: 22px; padding-bottom: 16px; font-size: 13px; }
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li::before { content: ''; position: absolute; inset: 6px auto 0 5px; width: 1px; background: #8dbfac; }
+.timeline li:last-child::before { display: none; }
+.timeline li::after { content: ''; position: absolute; top: 4px; left: 0; width: 11px; height: 11px; border-radius: 50%; background: #26764f; }
+.timeline li[aria-current]::after { background: #08718a; box-shadow: 0 0 0 2px var(--gold); }
+.timeline time { display: block; margin-top: 3px; }
+.update-byline { margin-bottom: 6px; }
+.update-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+button { min-height: 40px; padding: 7px 12px; border: 1px solid #b4c5d9; border-radius: 8px; background: #fff; color: var(--navy); font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
+button:hover { background: #fcf5e7; }
+button:focus-visible { outline: 2px solid #aa7820; outline-offset: 2px; }
+button:disabled { opacity: .65; cursor: progress; }
+.notice button { margin-top: 12px; }
+.refresh-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 12px; }
+footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var(--muted); font-size: 12px; text-align: center; }
+@media (min-width: 550px) {
+  .card { padding: 20px; }
+  .portal-content { gap: 15px; }
+}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Acompanhar ordem de serviço | Bancada Pro</title>
+  <link rel="stylesheet" href="/portal/portal.css">
+  <script src="/portal/portal.js" defer></script>
+</head>
+<body>
+  <header class="portal-header">
+    <div class="portal-width heading">
+      <div class="brand">
+        <span class="monogram" aria-hidden="true">S</span>
+        <div><strong>Bancada Pro</strong><small>Silva &amp; CO. Systems</small></div>
+      </div>
+      <div class="order-heading" id="order-heading" hidden>
+        <span class="order-code" id="order-code"></span>
+        <span class="current-status" id="order-status"></span>
+      </div>
+    </div>
+  </header>
+  <main class="portal-width">
+    <h1>Acompanhamento da ordem</h1>
+    <p class="example" id="example" hidden>Prévia com dados fictícios</p>
+    <section class="card notice" id="notice" aria-live="polite">
+      <p id="message">Consultando ordem de serviço…</p>
+      <button id="retry" type="button" hidden>Tentar novamente</button>
+    </section>
+    <div class="portal-content" id="order" hidden>
+      <section class="card">
+        <h2>Equipamento e cliente</h2>
+        <dl class="equipment">
+          <div><dt>Aparelho</dt><dd id="device"></dd></div>
+          <div id="customer-field" hidden><dt>Cliente</dt><dd id="customer"></dd></div>
+          <div><dt>Previsão de entrega</dt><dd id="due-date"></dd></div>
+          <div><dt>Entrada</dt><dd id="received-at"></dd></div>
+        </dl>
+      </section>
+      <section class="card">
+        <h2>Progresso do serviço</h2>
+        <ol class="timeline" id="timeline"></ol>
+        <p id="empty-timeline" hidden>Nenhuma movimentação pública registrada.</p>
+      </section>
+      <section class="card" id="technician-update" hidden>
+        <h2>Última atualização do técnico</h2>
+        <p class="update-byline" id="update-byline" hidden></p>
+        <p class="update-text" id="update-text"></p>
+      </section>
+      <div class="refresh-controls">
+        <button id="refresh" type="button">Atualizar acompanhamento</button>
+        <span id="refresh-status" role="status"></span>
+      </div>
+    </div>
+  </main>
+  <footer class="portal-width">Bancada Pro · Silva &amp; CO. Systems</footer>
+</body>
+</html>
