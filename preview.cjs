@@ -8,6 +8,7 @@ const assets = new Map([
   ['/intake-checklist.js', ['ui/intake-checklist.js', 'text/javascript; charset=utf-8']],
   ['/service-desk.js', ['ui/service-desk.js', 'text/javascript; charset=utf-8']],
   ['/kanban.js', ['ui/kanban.js', 'text/javascript; charset=utf-8']],
+  ['/dashboard.js', ['ui/dashboard.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['ui/app.js', 'text/javascript; charset=utf-8']],
 ]);
 

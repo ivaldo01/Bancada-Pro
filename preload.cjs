@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  dashboard: () => ipcRenderer.invoke('desk:dashboard'),
   list: () => ipcRenderer.invoke('desk:list'),
   addCustomer: input => ipcRenderer.invoke('desk:addCustomer', input),
   addDevice: input => ipcRenderer.invoke('desk:addDevice', input),

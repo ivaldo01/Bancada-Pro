@@ -1,4 +1,5 @@
 const { randomBytes } = require('node:crypto');
+const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
@@ -149,6 +150,8 @@ function createServiceDesk(database) {
   `;
 
   return {
+    dashboard: () => readDashboard(database),
+
     list() {
       return {
         customers: database.prepare('SELECT * FROM customers ORDER BY name, id').all(),

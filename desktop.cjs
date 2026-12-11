@@ -42,7 +42,7 @@ app.whenReady().then(() => {
 
   const desk = database && createServiceDesk(database);
 
-  for (const action of ['list', 'addCustomer', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
+  for (const action of ['dashboard', 'list', 'addCustomer', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus']) {
     ipcMain.handle(`desk:${action}`, (_event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {
