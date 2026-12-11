@@ -136,9 +136,6 @@ textarea { resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #aa7820; outline-offset: 2px; }
 fieldset { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
 legend { font-size: 13px; font-weight: 700; }
-.checklist { display: flex; flex-wrap: wrap; gap: 10px 18px; }
-.checklist label { display: flex; align-items: center; }
-.checklist input { width: auto; accent-color: var(--navy); }
 .primary-button {
   display: inline-block;
   border: 0;
@@ -284,3 +281,38 @@ thead { background: #f4f6f9; }
 .sla-today { background: #f9e8bf; color: #664715; }
 .sla-late { background: #fbe4e5; color: #8d2430; }
 .sla-on-time, .sla-complete { background: #e0f2e8; color: #175d3a; }
+
+fieldset.intake-checklist { padding: 12px; }
+.intake-checklist h3, .intake-group > legend { font-size: 12px; font-weight: 750; }
+.intake-checklist h3 { margin: 12px 0 6px; }
+.intake-group { border: 0; padding: 0; margin: 10px 0 0; }
+.intake-group > legend { padding: 0 0 6px; }
+.intake-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+form .intake-item, .intake-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  min-height: 44px;
+  font-size: 12px;
+}
+form .intake-item { cursor: pointer; }
+.intake-item input { width: auto; flex: none; accent-color: #237349; }
+.intake-item:has(input:checked), .intake-checked { background: #eef7f1; border-color: #adcfba; }
+.intake-state { display: grid; justify-items: end; gap: 2px; text-align: right; color: var(--muted); font-size: 10px; }
+.intake-checked .intake-state { color: #175d3a; }
+.intake-mark { font-size: 12px; font-weight: 800; }
+.kanban-detail .intake-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 680px) {
+  .intake-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

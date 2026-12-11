@@ -77,16 +77,56 @@ function displayDueDate(date) {
   return date ? date.split('-').reverse().join('/') : 'Sem previsão';
 }
 
-function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
+function intakeFields() {
+  return `<fieldset class="full-width intake-checklist">
+    <legend>Checklist de entrada</legend>
+    <p>Marque os itens conferidos e descreva avarias nas observações.</p>
+    ${intakeGroups.map(group => `
+      <fieldset class="intake-group">
+        <legend>${escapeHtml(group.label)}</legend>
+        <div class="intake-grid">
+          ${group.items.map(({ value, label }) => `
+            <label class="intake-item">
+              <span>${escapeHtml(label)}</span>
+              <input type="checkbox" name="checklist" value="${escapeHtml(value)}">
+            </label>`).join('')}
+        </div>
+      </fieldset>`).join('')}
+    </fieldset>`;
+}
+
+function intakeSummary(savedItems) {
+  const selected = new Set(savedItems);
+  const known = new Set(intakeGroups.flatMap(group => group.items.map(item => item.value)));
+  const extra = savedItems.filter(value => !known.has(value));
+  return `<section class="card desk-card intake-checklist">
+    <h2>Checklist de entrada</h2>
+    ${intakeGroups.map(group => `
+      <h3>${escapeHtml(group.label)}</h3>
+      <ul class="intake-grid">
+        ${group.items.map(({ value, label }) => {
+          const checked = selected.has(value);
+          return `<li class="intake-item${checked ? ' intake-checked' : ''}">
+            <span>${escapeHtml(label)}</span>
+            <span class="intake-state">
+              <span aria-hidden="true" class="intake-mark">${checked ? '✓' : '—'}</span>
+              ${checked ? 'Marcado' : 'Sem marcação'}
+            </span>
+          </li>`;
+        }).join('')}
+      </ul>`).join('')}
+    ${extra.length ? `<p>Outros registros: ${escapeHtml(extra.join(' · '))}</p>` : ''}
+  </section>`;
+}
+
+function orderPage({ devices, orders, maxPhotos, maxPhotoSize }) {
   const registration = devices.length ? form('Nova ordem de serviço', 'addOrder', `
     <label class="full-width">Equipamento<select name="deviceId" required>${option('', 'Selecione o equipamento')}
     ${devices.map(device => option(device.id, `${device.model} · ${device.customer}${device.serial || device.imei ? ` · ${device.serial || device.imei}` : ''}`)).join('')}</select></label>
     ${orderScheduleFields()}
     <label>Defeito relatado<textarea name="reportedIssue" required maxlength="2000" rows="3"></textarea></label>
     <label>Observações de entrada<textarea name="intakeNotes" maxlength="2000" rows="3"></textarea></label>
-    <fieldset class="full-width"><legend>Checklist de entrada</legend><div class="checklist">
-      ${checklist.map(item => `<label><input type="checkbox" name="checklist" value="${escapeHtml(item)}">${escapeHtml(item)}</label>`).join('')}
-    </div></fieldset>
+    ${intakeFields()}
     <label class="full-width">Fotos de entrada<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Até ${maxPhotos} fotos em JPEG, PNG ou WebP, com ${maxPhotoSize / 1024 / 1024} MB por foto.</small>
     </label>
@@ -136,6 +176,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
       <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
+    ${intakeSummary(order.checklist)}
     <article class="card desk-card" id="receipt">
       <p class="receipt-brand"><strong>Bancada Pro</strong> · Silva &amp; CO. Systems</p>
       <h2>Comprovante de entrada <span class="code">${orderCode(order.id)}</span></h2>

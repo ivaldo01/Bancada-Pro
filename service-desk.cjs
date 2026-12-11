@@ -1,7 +1,8 @@
 const { randomBytes } = require('node:crypto');
+const { intakeGroups } = require('./ui/intake-checklist.js');
 
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
-const checklist = ['Liga', 'Tela íntegra', 'Carregador recebido', 'Chip/cartão removido'];
+const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
   ['microphone', 'Microfone testado'],
   ['cameras', 'Câmeras testadas'],
