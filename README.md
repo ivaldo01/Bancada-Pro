@@ -19,6 +19,8 @@ Para conferir o layout no navegador, execute `npm run preview` e acesse `http://
 
 No aplicativo desktop, cadastre um cliente em **Clientes** e vincule um aparelho em **Equipamentos**. Em **Ordens de serviço**, selecione o aparelho, descreva o defeito, preencha o checklist e anexe até cinco fotos de entrada (JPEG, PNG ou WebP, até 5 MB cada).
 
+O checklist de entrada separa a condição do aparelho (tela, carcaça, bateria, câmeras, conector e botões) das conferências adicionais. Na ficha da OS e no Kanban, os itens sem marcação aparecem como tal. O comprovante lista os itens marcados.
+
 Após abrir a OS, use a página de detalhes para atualizar o status, consultar o histórico e salvar o comprovante em PDF. Cadastros, ordens, fotos e movimentações ficam no banco SQLite da estação. Cada OS recebe um token que será usado na integração com o portal público na Etapa 3.
 
 Na **Bancada (Kanban)**, as ordens são agrupadas por status com contadores por coluna. Pesquise por código, cliente ou aparelho e abra um cartão para ver os detalhes, atualizar o status ou salvar o comprovante. Use **Incluir entregues e canceladas** para consultar as ordens encerradas. A prévia no navegador mostra a bancada com dados fictícios.

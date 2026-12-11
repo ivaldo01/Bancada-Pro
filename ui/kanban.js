@@ -204,7 +204,7 @@ async function renderKanban(id, current, feedback) {
   if (id) {
     const example = exampleOrders.find(order => order.id === id);
     const order = window.bancada ? deskCall('getOrder', id) : example && {
-      ...example, category: 'Equipamento', checklist: ['Liga', 'Tela íntegra'], photos: [], history: [example],
+      ...example, category: 'Equipamento', checklist: ['Liga', 'Tela íntegra', 'Carcaça conferida', 'Conector conferido'], photos: [], history: [example],
     };
     pending.push(Promise.resolve(order).then(loadPanel).catch(error => {
       if (routeIsCurrent()) panel.querySelector('.kanban-panel-body').textContent = error.message;
