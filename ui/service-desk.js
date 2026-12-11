@@ -89,7 +89,7 @@ function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
   ], 'Nenhuma ordem de serviço registrada.');
 }
 
-function detailPage(order) {
+function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   const photos = order.photos.map(({ mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     photoUrls.push(url);
@@ -97,8 +97,10 @@ function detailPage(order) {
   }).join('');
 
   return `
-    <div class="desk-actions"><a class="text-link" href="#ordens">← Ordens de serviço</a>
-    <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button></div>
+    ${readOnly ? '' : `<div class="desk-actions">${inBoard
+      ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
+      : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
+      <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
     <article class="card desk-card" id="receipt">
       <p class="receipt-brand"><strong>Bancada Pro</strong> · Silva &amp; CO. Systems</p>
@@ -113,7 +115,7 @@ function detailPage(order) {
         <div class="full-width"><dt>Checklist de entrada</dt><dd>${escapeHtml(order.checklist.join(' · ') || 'Nenhum item marcado')}</dd></div>
       </dl>
     </article>
-    ${form('Status da ordem', 'setStatus', `
+    ${readOnly ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
       ${order.statuses.map(status => option(status, status, status === order.status)).join('')}</select></label>
     `, 'Atualizar status')}
@@ -149,23 +151,30 @@ async function renderDesk(route, id, current, feedback) {
       <p class="desk-feedback" role="status">${escapeHtml(feedback || '')}</p>
       ${id ? detailPage(data) : pages[route](data)}`;
 
-    const editor = content.querySelector('form[data-action]');
-    if (editor) editor.addEventListener('submit', event => submitDesk(event, editor, data, id, routeIsCurrent));
-    const receipt = content.querySelector('[data-receipt]');
-    if (receipt) receipt.addEventListener('click', async () => {
-      const message = content.querySelector('#receipt-message');
-      receipt.disabled = true;
-      try {
-        if (await window.bancada.saveReceipt(id)) message.textContent = 'Comprovante salvo.';
-      } catch {
-        message.textContent = 'Não foi possível salvar o comprovante.';
-      } finally {
-        receipt.disabled = false;
-      }
-    });
+    bindDeskActions(content, data, id, routeIsCurrent);
   } catch (error) {
     if (routeIsCurrent()) content.innerHTML = `<h1>${deskTitles[route]}</h1><p role="alert">${escapeHtml(error.message)}</p>`;
   }
+}
+
+function bindDeskActions(container, data, id, current) {
+  const editor = container.querySelector('form[data-action]');
+  if (editor) editor.addEventListener('submit', event => submitDesk(event, editor, data, id, current));
+  const receipt = container.querySelector('[data-receipt]');
+  if (!receipt) return;
+
+  receipt.addEventListener('click', async () => {
+    const message = container.querySelector('#receipt-message');
+    receipt.disabled = true;
+    message.textContent = '';
+    try {
+      if (await window.bancada.saveReceipt(id)) message.textContent = 'Comprovante salvo.';
+    } catch {
+      message.textContent = 'Não foi possível salvar o comprovante.';
+    } finally {
+      receipt.disabled = false;
+    }
+  });
 }
 
 async function submitDesk(event, editor, data, id, current) {
