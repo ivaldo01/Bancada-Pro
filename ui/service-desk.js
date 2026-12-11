@@ -181,6 +181,14 @@ const whatsappStates = {
   failed: 'Falha no envio', uncertain: 'Envio não confirmado', canceled: 'Cancelada',
 };
 
+function pickupAttempts(row) {
+  const attempts = row.reminderAttempts ?? [];
+  return attempts.map(({ attempted_at, outcome }) => {
+    const label = outcome === 'retry' ? 'Nova tentativa agendada' : whatsappStates[outcome];
+    return `${dateTime.format(new Date(attempted_at))} · ${label}`;
+  }).join(' | ') || '—';
+}
+
 function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   const photos = order.photos.map(({ id, mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
@@ -228,7 +236,8 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       ${table('Notificações pelo WhatsApp', order.whatsappHistory, [
         ['Evento', row => escapeHtml(row.status)],
         ['Situação', row => `<span data-whatsapp-state>${escapeHtml(whatsappStates[row.state])}</span>`],
-        ['Data da OS', row => dateTime.format(new Date(row.created_at))],
+        ['Data do aviso', row => dateTime.format(new Date(row.created_at))],
+        ['Tentativas da régua', row => `<span data-whatsapp-attempts>${escapeHtml(pickupAttempts(row))}</span>`],
       ], '')}
       <button class="primary-button" type="button" data-whatsapp-refresh>Atualizar histórico</button>
       <p class="form-message" role="status" data-whatsapp-feedback></p>
@@ -414,8 +423,10 @@ function bindWhatsAppHistory(container, id, current) {
         render();
         return;
       }
+      const attempts = container.querySelectorAll('[data-whatsapp-attempts]');
       states.forEach((cell, index) => {
         cell.textContent = whatsappStates[history[index].state];
+        if (attempts[index]) attempts[index].textContent = pickupAttempts(history[index]);
       });
       feedback.textContent = 'Histórico atualizado.';
     } catch (error) {

@@ -79,6 +79,9 @@ async function showStorageStatus() {
       whatsappStatus += whatsapp.budgetNotificationsConfigured ? ' Avisos de orçamento configurados.' : ' Avisos de orçamento aguardando modelos aprovados.';
       whatsappStatus += whatsapp.receiptConfigured && whatsapp.pickupConfigured
         ? ' Comprovantes e retirada configurados.' : ' Comprovantes e retirada aguardando modelos aprovados.';
+      whatsappStatus += whatsapp.pickupReminderDays?.length
+        ? ` Lembretes de retirada em ${whatsapp.pickupReminderDays.join(', ')} dias.`
+        : ' Lembretes de retirada desativados.';
       whatsappStatus += whatsapp.receiptsConfigured ? ' Consulta de confirmações configurada.' : ' Consulta de confirmações aguardando configuração.';
       status = storage.connected ? 'SQLite conectado' : 'SQLite indisponível';
       document.querySelector('#connection-dot').classList.toggle('connected', storage.connected);

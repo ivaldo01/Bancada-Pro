@@ -112,17 +112,24 @@ app.whenReady().then(() => {
       publicUpdatesConfigured: Boolean(desk && sender?.updateOrigin),
       receiptConfigured: Boolean(desk && sender?.receiptConfigured),
       pickupConfigured: Boolean(desk && sender?.pickupConfigured),
+      pickupReminderDays: desk && sender?.reminderSchedule ? sender.reminderSchedule : [],
       budgetNotificationsConfigured: Boolean(desk && sender?.budgetOrigin && sender?.approvalConfigured),
     },
   }));
   if (desk && (sender || readReceipts)) {
     const queue = createWhatsAppQueue(database);
     let processing = false;
+    let nextPickupCheck = 0;
     const tick = async () => {
       if (processing || !net.online) return;
       processing = true;
       try {
         const operations = [];
+        if (sender?.reminderSchedule.length && Date.now() >= nextPickupCheck) {
+          const now = Date.now();
+          nextPickupCheck = now + 60_000;
+          operations.push(Promise.resolve().then(() => queue.schedulePickupReminders(sender.reminderSchedule, now)));
+        }
         if (sender) operations.push(queue.deliverOne(sender));
         if (readReceipts) operations.push(queue.synchronizeReceipts(readReceipts));
         const results = await Promise.allSettled(operations);
