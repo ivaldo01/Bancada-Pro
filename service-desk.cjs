@@ -75,9 +75,6 @@ function migrateServiceDesk(database) {
       technician TEXT NOT NULL,
       due_date TEXT NOT NULL
     ) STRICT;
-  `);
-  migrateWhatsApp(database);
-  database.exec(`
     CREATE TABLE IF NOT EXISTS order_portal_publication (
       order_id INTEGER PRIMARY KEY REFERENCES service_orders(id),
       origin TEXT NOT NULL,
@@ -93,7 +90,13 @@ function migrateServiceDesk(database) {
       approved_at TEXT
     ) STRICT;
     CREATE INDEX IF NOT EXISTS order_budgets_by_order ON order_budgets(order_id, id);
-    UPDATE app_settings SET value = '8' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7');
+  `);
+  if (!database.prepare('PRAGMA table_info(order_portal_publication)').all().some(column => column.name === 'budget_check_after')) {
+    database.exec('ALTER TABLE order_portal_publication ADD COLUMN budget_check_after INTEGER NOT NULL DEFAULT 0');
+  }
+  migrateWhatsApp(database);
+  database.exec(`
+    UPDATE app_settings SET value = '9' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8');
     COMMIT;
   `);
 }

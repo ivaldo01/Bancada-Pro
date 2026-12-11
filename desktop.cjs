@@ -11,6 +11,7 @@ const { openStorage } = require('./storage.cjs');
 
 let database;
 let whatsappTimer;
+let budgetTimer;
 
 function compressPublicPhoto(bytes) {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
@@ -61,7 +62,24 @@ app.whenReady().then(() => {
   });
 
   const desk = database && createServiceDesk(database);
-  const publication = desk && createOrderPublication(database, desk.getOrder, portalClient(), compressPublicPhoto);
+  const hub = portalClient();
+  const publication = desk && createOrderPublication(database, desk.getOrder, hub, compressPublicPhoto);
+  if (publication && hub) {
+    let polling = false;
+    const checkBudget = async () => {
+      if (polling || !net.online) return;
+      polling = true;
+      try {
+        await publication.pollBudget();
+      } catch {
+        if (budgetTimer) console.error('Falha ao consultar a aprovação de orçamento.');
+      } finally {
+        polling = false;
+      }
+    };
+    budgetTimer = setInterval(checkBudget, 5_000);
+    void checkBudget();
+  }
   for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'change'], ['refreshBudget', 'refreshBudget']]) {
     ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
@@ -90,6 +108,7 @@ app.whenReady().then(() => {
     value: {
       configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
       portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
+      budgetNotificationsConfigured: Boolean(desk && sender?.budgetOrigin && sender?.approvalConfigured),
     },
   }));
   if (desk && (sender || readReceipts)) {
@@ -151,6 +170,8 @@ app.on('window-all-closed', () => {
 });
 app.on('will-quit', () => {
   clearInterval(whatsappTimer);
+  clearInterval(budgetTimer);
+  budgetTimer = undefined;
   whatsappTimer = undefined;
   database?.close();
 });

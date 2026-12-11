@@ -63,9 +63,11 @@ Para incluir o link no WhatsApp, aprove um segundo modelo de utilidade em `pt_BR
 
 Após uma publicação confirmada, a estação enfileira o link para o cliente autorizado. Atualizações do mesmo link não repetem o aviso, e a revogação cancela envios ainda na fila. A ficha oferece **Mostrar QR Code** para o link publicado. O QR da ficha serve para acompanhamento público; a etiqueta térmica de bancada permanece no plano.
 
-Em **Orçamento da OS**, registre peças e mão de obra com quantidade e valor unitário. Salve o orçamento e publique ou atualize o portal para disponibilizar a versão ao cliente. O total é calculado em centavos. No portal, o cliente aprova a versão que está vendo. Se a versão mudar, ele precisa conferi-la antes de aprovar. Na ficha da OS, use **Consultar aprovação** para registrar a decisão no SQLite. A revogação do link também recupera uma aprovação existente.
+Em **Orçamento da OS**, registre peças e mão de obra com quantidade e valor unitário. Salve o orçamento e publique ou atualize o portal para disponibilizar a versão ao cliente. O total é calculado em centavos. No portal, o cliente aprova a versão que está vendo. Se a versão mudar, ele precisa conferi-la antes de aprovar. Com o desktop aberto e online, a estação consulta os orçamentos publicados e registra a aprovação no SQLite. O botão **Consultar aprovação** continua disponível para consultar imediatamente. A revogação do link também recupera uma aprovação existente.
 
-A aprovação de orçamento usa a mesma infraestrutura de publicação. O envio de um aviso específico de orçamento pelo WhatsApp e os adicionais opcionais seguem no plano.
+Para enviar orçamentos pelo WhatsApp, configure `WHATSAPP_BUDGET_TEMPLATE` com um modelo de utilidade aprovado em `pt_BR`, dois parâmetros de corpo (código da OS e total) e um botão de URL dinâmica no índice 0, com o mesmo prefixo `WHATSAPP_PORTAL_LINK_PREFIX`. Após aprovar um segundo modelo, configure `WHATSAPP_BUDGET_APPROVED_TEMPLATE` com dois parâmetros (código da OS e total aprovado). O modelo de confirmação usa somente o corpo da mensagem.
+
+A publicação enfileira um aviso com valor e botão de acompanhamento para o cliente autorizado. Se o orçamento for substituído, avisos antigos ainda pendentes são cancelados. Quando a aprovação entra no SQLite, um único aviso de confirmação é enfileirado. Se publicar uma OS com orçamento, o aviso de orçamento já inclui o link. Em ordens publicadas antes desta versão, use **Atualizar publicação** uma vez para registrar a revisão no monitoramento automático. Os adicionais opcionais seguem no plano.
 
 ## Etapas
 

@@ -18,35 +18,49 @@ function migrateWhatsApp(database) {
     ) STRICT;
   `);
   const columns = database.prepare('PRAGMA table_info(whatsapp_outbox)').all();
-  const legacy = columns.length && !columns.some(column => column.name === 'id');
+  const legacy = columns.length && !columns.some(column => column.name === 'kind');
   if (legacy) database.exec('ALTER TABLE whatsapp_outbox RENAME TO whatsapp_outbox_legacy');
   database.exec(`
     CREATE TABLE IF NOT EXISTS whatsapp_outbox (
       id INTEGER PRIMARY KEY,
       order_id INTEGER NOT NULL REFERENCES service_orders(id),
       history_id INTEGER UNIQUE REFERENCES order_status_history(id),
-      portal_token TEXT UNIQUE,
+      kind TEXT NOT NULL DEFAULT 'status' CHECK (kind IN ('status', 'portal', 'budget_available', 'budget_approved')),
+      event_key TEXT UNIQUE,
+      link_token TEXT,
       portal_origin TEXT,
+      budget_revision TEXT REFERENCES order_budgets(revision),
+      total_cents INTEGER,
       recipient TEXT NOT NULL,
       created_at TEXT NOT NULL,
       state TEXT NOT NULL DEFAULT 'queued',
       attempts INTEGER NOT NULL DEFAULT 0,
       available_at INTEGER NOT NULL DEFAULT 0,
-      provider_id TEXT,
-      CHECK ((history_id IS NOT NULL AND portal_token IS NULL AND portal_origin IS NULL)
-          OR (history_id IS NULL AND portal_token IS NOT NULL AND portal_origin IS NOT NULL))
+      provider_id TEXT
     ) STRICT;
   `);
   if (legacy) {
-    database.exec(`
-      INSERT INTO whatsapp_outbox
-        (id, order_id, history_id, recipient, created_at, state, attempts, available_at, provider_id)
-      SELECT old.history_id, history.order_id, old.history_id, old.recipient, history.created_at,
-             old.state, old.attempts, old.available_at, old.provider_id
-      FROM whatsapp_outbox_legacy AS old
-      JOIN order_status_history AS history ON history.id = old.history_id;
-      DROP TABLE whatsapp_outbox_legacy;
-    `);
+    if (columns.some(column => column.name === 'id')) {
+      database.exec(`
+        INSERT INTO whatsapp_outbox
+          (id, order_id, history_id, kind, event_key, link_token, portal_origin,
+           recipient, created_at, state, attempts, available_at, provider_id)
+        SELECT id, order_id, history_id,
+               CASE WHEN history_id IS NULL THEN 'portal' ELSE 'status' END,
+               portal_token, portal_token, portal_origin, recipient, created_at, state, attempts, available_at, provider_id
+        FROM whatsapp_outbox_legacy;
+      `);
+    } else {
+      database.exec(`
+        INSERT INTO whatsapp_outbox
+          (id, order_id, history_id, recipient, created_at, state, attempts, available_at, provider_id)
+        SELECT old.history_id, history.order_id, old.history_id, old.recipient, history.created_at,
+               old.state, old.attempts, old.available_at, old.provider_id
+        FROM whatsapp_outbox_legacy AS old
+        JOIN order_status_history AS history ON history.id = old.history_id;
+      `);
+    }
+    database.exec('DROP TABLE whatsapp_outbox_legacy');
   }
   database.exec(`
     CREATE INDEX IF NOT EXISTS whatsapp_outbox_pending ON whatsapp_outbox(state, available_at);
@@ -68,17 +82,48 @@ function createWhatsAppQueue(database) {
 
     enqueuePortal(orderId, token, origin, timestamp) {
       database.prepare(`
-        INSERT INTO whatsapp_outbox (order_id, portal_token, portal_origin, recipient, created_at)
-        SELECT orders.id, ?, ?, consent.phone, ? FROM service_orders AS orders
+        INSERT INTO whatsapp_outbox (order_id, kind, event_key, link_token, portal_origin, recipient, created_at)
+        SELECT orders.id, 'portal', ?, ?, ?, consent.phone, ? FROM service_orders AS orders
         JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
-        WHERE orders.id = ? ON CONFLICT(portal_token) DO NOTHING
-      `).run(token, origin, timestamp, orderId);
+        WHERE orders.id = ? AND NOT EXISTS (
+          SELECT 1 FROM whatsapp_outbox WHERE link_token = ? AND kind = 'budget_available'
+        ) ON CONFLICT(event_key) DO NOTHING
+      `).run(token, token, origin, timestamp, orderId, token);
+    },
+
+    enqueueBudget(orderId, token, origin, budget, timestamp) {
+      database.prepare(`
+        UPDATE whatsapp_outbox SET state = 'canceled'
+        WHERE order_id = ? AND state = 'queued'
+          AND (kind = 'portal' OR (kind = 'budget_available' AND budget_revision <> ?))
+      `).run(orderId, budget.revision);
+      database.prepare(`
+        INSERT INTO whatsapp_outbox
+          (order_id, kind, event_key, link_token, portal_origin, budget_revision, total_cents, recipient, created_at)
+        SELECT orders.id, 'budget_available', ?, ?, ?, ?, ?, consent.phone, ? FROM service_orders AS orders
+        JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
+        WHERE orders.id = ? ON CONFLICT(event_key) DO NOTHING
+      `).run(`budget:${token}:${budget.revision}`, token, origin, budget.revision, budget.totalCents, timestamp, orderId);
+    },
+
+    enqueueApproval(orderId, budget) {
+      database.prepare(`
+        UPDATE whatsapp_outbox SET state = 'canceled'
+        WHERE order_id = ? AND kind = 'budget_available' AND state = 'queued'
+      `).run(orderId);
+      database.prepare(`
+        INSERT INTO whatsapp_outbox
+          (order_id, kind, event_key, budget_revision, total_cents, recipient, created_at)
+        SELECT orders.id, 'budget_approved', ?, ?, ?, consent.phone, ? FROM service_orders AS orders
+        JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
+        WHERE orders.id = ? ON CONFLICT(event_key) DO NOTHING
+      `).run(`approval:${budget.revision}`, budget.revision, budget.totalCents, budget.approvedAt, orderId);
     },
 
     cancelPortal(orderId, token) {
       database.prepare(`
         UPDATE whatsapp_outbox SET state = 'canceled'
-        WHERE order_id = ? AND portal_token = ? AND state = 'queued'
+        WHERE order_id = ? AND link_token = ? AND state = 'queued'
       `).run(orderId, token);
     },
 
@@ -103,7 +148,11 @@ function createWhatsAppQueue(database) {
 
     history(orderId) {
       return database.prepare(`
-        SELECT messages.created_at, coalesce(history.status, 'Link de acompanhamento') AS status, messages.state
+        SELECT messages.created_at, CASE messages.kind
+          WHEN 'portal' THEN 'Link de acompanhamento'
+          WHEN 'budget_available' THEN 'Orçamento disponível'
+          WHEN 'budget_approved' THEN 'Orçamento aprovado'
+          ELSE history.status END AS status, messages.state
         FROM whatsapp_outbox AS messages
         LEFT JOIN order_status_history AS history ON history.id = messages.history_id
         WHERE messages.order_id = ? ORDER BY messages.id DESC
@@ -141,32 +190,40 @@ function createWhatsAppQueue(database) {
     async deliverOne(send, now = Date.now()) {
       // A previous process might have stopped after Meta accepted the message.
       database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain' WHERE state = 'sending' AND available_at <= ?").run(now);
-      const origin = send.portalOrigin ?? '';
+      const eligible = alias => `(
+        ${alias}.kind = 'status'
+        OR (${alias}.kind = 'portal' AND ${alias}.portal_origin = $portal)
+        OR (${alias}.kind = 'budget_available' AND ${alias}.portal_origin = $budget)
+        OR (${alias}.kind = 'budget_approved' AND $approval = 1)
+      )`;
       const job = database.prepare(`
-        UPDATE whatsapp_outbox SET state = 'sending', attempts = attempts + 1, available_at = ?
+        UPDATE whatsapp_outbox SET state = 'sending', attempts = attempts + 1, available_at = $lease
         WHERE id = (
           SELECT pending.id FROM whatsapp_outbox AS pending
-          WHERE pending.state = 'queued' AND pending.available_at <= ?
-            AND (pending.portal_origin IS NULL OR (
-              pending.portal_origin = ? AND NOT EXISTS (
-                SELECT 1 FROM order_portal_publication AS changing
-                WHERE changing.order_id = pending.order_id AND changing.busy_until > ?
-              )
+          WHERE pending.state = 'queued' AND pending.available_at <= $now
+            AND ${eligible('pending')}
+            AND (pending.link_token IS NULL OR NOT EXISTS (
+              SELECT 1 FROM order_portal_publication AS changing
+              WHERE changing.order_id = pending.order_id AND changing.busy_until > $now
             ))
             AND NOT EXISTS (
               SELECT 1 FROM whatsapp_outbox AS previous
               WHERE previous.order_id = pending.order_id AND previous.id < pending.id
-                AND previous.state IN ('queued', 'sending')
-                AND (previous.portal_origin IS NULL OR previous.portal_origin = ?)
+                AND previous.state IN ('queued', 'sending') AND ${eligible('previous')}
             )
           ORDER BY pending.id LIMIT 1
         ) RETURNING id, recipient, attempts
-      `).get(now + 60_000, now, origin, now, origin);
+      `).get({
+        lease: now + 60_000, now, portal: send.portalOrigin ?? '',
+        budget: send.budgetOrigin ?? '', approval: send.approvalConfigured ? 1 : 0,
+      });
       if (!job) return false;
 
       const event = database.prepare(`
         SELECT orders.id AS orderId, history.status, consent.phone AS authorizedPhone,
-               messages.portal_token AS portalToken, messages.portal_origin AS portalOrigin,
+               messages.link_token AS portalToken, messages.portal_origin AS portalOrigin,
+               messages.kind, messages.budget_revision AS budgetRevision, messages.total_cents AS totalCents,
+               json_extract(publication.selection, '$.budgetRevision') AS publishedRevision,
                orders.tracking_token AS currentToken, publication.published_at AS publishedAt
         FROM whatsapp_outbox AS messages
         JOIN service_orders AS orders ON orders.id = messages.order_id
@@ -177,10 +234,11 @@ function createWhatsAppQueue(database) {
       `).get(job.id);
 
       const validLink = !event.portalToken || (event.portalToken === event.currentToken && event.publishedAt);
-      const result = validLink && event.authorizedPhone === job.recipient
+      const validBudget = event.kind !== 'budget_available' || event.budgetRevision === event.publishedRevision;
+      const result = validLink && validBudget && event.authorizedPhone === job.recipient
         ? await send({
           orderId: event.orderId, status: event.status, recipient: job.recipient,
-          portalToken: event.portalToken, portalOrigin: event.portalOrigin,
+          portalToken: event.portalToken, portalOrigin: event.portalOrigin, kind: event.kind, totalCents: event.totalCents,
         }).catch(() => ({ state: 'uncertain' }))
         : { state: 'canceled' };
       let state = result.state;
@@ -204,26 +262,34 @@ function metaSender(env = process.env, request = fetch) {
       || !/^[a-z0-9_]+$/.test(template ?? '')) return null;
 
   const portalTemplate = env.WHATSAPP_PORTAL_TEMPLATE;
-  let portalOrigin = null;
+  const budgetTemplate = env.WHATSAPP_BUDGET_TEMPLATE;
+  const approvalTemplate = env.WHATSAPP_BUDGET_APPROVED_TEMPLATE;
+  const validTemplate = value => /^[a-z0-9_]+$/.test(value ?? '');
+  let linkOrigin = null;
   try {
     const prefix = new URL(env.WHATSAPP_PORTAL_LINK_PREFIX);
-    if (prefix.protocol === 'https:' && prefix.href === `${prefix.origin}/os/`
-        && /^[a-z0-9_]+$/.test(portalTemplate ?? '')) portalOrigin = prefix.origin;
+    if (prefix.protocol === 'https:' && prefix.href === `${prefix.origin}/os/`) linkOrigin = prefix.origin;
   } catch {
-    // Status messages can still be sent without a portal template.
+    // Non-link templates can still be sent.
   }
 
-  const send = async ({ orderId, status, recipient, portalToken, portalOrigin: orderOrigin }) => {
-    if (portalToken && (!portalOrigin || portalOrigin !== orderOrigin || !/^[A-Za-z0-9_-]{32}$/.test(portalToken))) {
-      return { state: 'failed' };
-    }
+  const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const send = async ({ orderId, status, recipient, portalToken, portalOrigin, kind, totalCents }) => {
     const code = `OS-${String(orderId).padStart(6, '0')}`;
     const label = status === 'Pronta' ? 'Pronta para retirada' : status;
-    const body = values => ({ type: 'body', parameters: values.map(text => ({ type: 'text', text })) });
-    const components = portalToken ? [
-      body([code]),
-      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: portalToken }] },
-    ] : [body([code, label])];
+    const budget = kind === 'budget_available' || kind === 'budget_approved';
+    if (budget && (!Number.isSafeInteger(totalCents) || totalCents <= 0)) return { state: 'failed' };
+
+    const name = kind === 'budget_approved' ? approvalTemplate : kind === 'budget_available'
+      ? budgetTemplate : portalToken ? portalTemplate : template;
+    if (!validTemplate(name) || (portalToken && (!linkOrigin || linkOrigin !== portalOrigin
+        || !/^[A-Za-z0-9_-]{32}$/.test(portalToken)))) return { state: 'failed' };
+
+    const values = budget ? [code, money.format(totalCents / 100)] : portalToken ? [code] : [code, label];
+    const components = [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }];
+    if (portalToken) {
+      components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: portalToken }] });
+    }
     let response;
     try {
       response = await request(`https://graph.facebook.com/${version}/${phoneId}/messages`, {
@@ -237,7 +303,7 @@ function metaSender(env = process.env, request = fetch) {
           to: recipient,
           type: 'template',
           template: {
-            name: portalToken ? portalTemplate : template,
+            name,
             language: { code: 'pt_BR' },
             components,
           },
@@ -254,7 +320,9 @@ function metaSender(env = process.env, request = fetch) {
     const providerId = data.messages?.[0]?.id;
     return typeof providerId === 'string' && providerId ? { state: 'accepted', providerId } : { state: 'uncertain' };
   };
-  send.portalOrigin = portalOrigin;
+  send.portalOrigin = validTemplate(portalTemplate) ? linkOrigin : null;
+  send.budgetOrigin = validTemplate(budgetTemplate) ? linkOrigin : null;
+  send.approvalConfigured = validTemplate(approvalTemplate);
   return send;
 }
 
