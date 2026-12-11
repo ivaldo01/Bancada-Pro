@@ -68,10 +68,20 @@ function devicePage({ customers, devices }) {
   ], 'Nenhum equipamento cadastrado.');
 }
 
+function orderScheduleFields(order = {}) {
+  return `<label>Técnico responsável<input name="technician" maxlength="120" value="${escapeHtml(order.technician)}"></label>
+    <label>Previsão de entrega<input name="dueDate" type="date" min="1000-01-01" max="9999-12-31" value="${escapeHtml(order.due_date)}"></label>`;
+}
+
+function displayDueDate(date) {
+  return date ? date.split('-').reverse().join('/') : 'Sem previsão';
+}
+
 function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
   const registration = devices.length ? form('Nova ordem de serviço', 'addOrder', `
     <label class="full-width">Equipamento<select name="deviceId" required>${option('', 'Selecione o equipamento')}
     ${devices.map(device => option(device.id, `${device.model} · ${device.customer}${device.serial || device.imei ? ` · ${device.serial || device.imei}` : ''}`)).join('')}</select></label>
+    ${orderScheduleFields()}
     <label>Defeito relatado<textarea name="reportedIssue" required maxlength="2000" rows="3"></textarea></label>
     <label>Observações de entrada<textarea name="intakeNotes" maxlength="2000" rows="3"></textarea></label>
     <fieldset class="full-width"><legend>Checklist de entrada</legend><div class="checklist">
@@ -85,7 +95,8 @@ function orderPage({ devices, orders, checklist, maxPhotos, maxPhotoSize }) {
   return registration + table('Ordens registradas', orders, [
     ['Código', row => `<a class="text-link code" href="#ordens/${row.id}">${orderCode(row.id)}</a>`],
     ['Cliente', row => escapeHtml(row.customer)], ['Equipamento', row => escapeHtml(row.model)],
-    ['Status', row => escapeHtml(row.status)], ['Entrada', row => dateTime.format(new Date(row.created_at))],
+    ['Status', row => escapeHtml(row.status)], ['Técnico', row => escapeHtml(row.technician || 'Sem técnico')],
+    ['Previsão', row => escapeHtml(displayDueDate(row.due_date))], ['Entrada', row => dateTime.format(new Date(row.created_at))],
   ], 'Nenhuma ordem de serviço registrada.');
 }
 
@@ -131,6 +142,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <dl class="receipt-fields">
         <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>
         <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
+        <div><dt>Previsão de entrega</dt><dd>${escapeHtml(displayDueDate(order.due_date))}</dd></div>
         <div><dt>Equipamento</dt><dd>${escapeHtml(order.category)} · ${escapeHtml(order.model)}</dd></div>
         <div><dt>IMEI / série</dt><dd class="code">${escapeHtml([order.imei, order.serial].filter(Boolean).join(' / ') || '—')}</dd></div>
         <div class="full-width"><dt>Defeito relatado</dt><dd>${escapeHtml(order.reported_issue)}</dd></div>
@@ -138,6 +150,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
         <div class="full-width"><dt>Checklist de entrada</dt><dd>${escapeHtml(order.checklist.join(' · ') || 'Nenhum item marcado')}</dd></div>
       </dl>
     </article>
+    ${readOnly ? '' : form('Técnico e prazo', 'updateSchedule', orderScheduleFields(order), 'Salvar técnico e prazo')}
     ${readOnly ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
       ${order.statuses.filter(status => status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status))
@@ -184,8 +197,7 @@ async function renderDesk(route, id, current, feedback) {
 }
 
 function bindDeskActions(container, data, id, current) {
-  const editor = container.querySelector('form[data-action]');
-  if (editor) {
+  for (const editor of container.querySelectorAll('form[data-action]')) {
     const exit = editor.querySelector('.exit-fields');
     if (exit) {
       const status = editor.elements.namedItem('status');
@@ -241,6 +253,8 @@ async function submitDesk(event, editor, data, id, current) {
     } else if (action === 'setStatus') {
       const answers = Object.fromEntries(data.exitItems.map(([key]) => [key, formData.get(`exit-${key}`)]));
       await deskCall(action, id, values.status, answers);
+    } else if (action === 'updateSchedule') {
+      await deskCall(action, id, values);
     } else if (action === 'addDevice') {
       await deskCall(action, { ...values, customerId: Number(values.customerId) });
     } else {
@@ -252,7 +266,7 @@ async function submitDesk(event, editor, data, id, current) {
       deskFeedback = 'Ordem de serviço aberta.';
       location.hash = `ordens/${result}`;
     } else {
-      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.' }[action];
+      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.' }[action];
       render();
     }
   } catch (error) {
