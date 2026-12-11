@@ -1,5 +1,8 @@
 const purchaseCode = id => `PC-${String(id).padStart(6, '0')}`;
 
+const rmaStatuses = ['Aberto', 'Em análise', 'Resolvido', 'Cancelado'];
+const lotLabel = lot => lot.code || (lot.entry_id ? 'Lote #' + (lot.lot_id ?? lot.id) : 'Saldo anterior');
+
 const movementLabels = {
   entry: 'Entrada', exit: 'Saída manual', consumption: 'Baixa na OS', reversal: 'Estorno de baixa',
 };
@@ -121,6 +124,7 @@ function purchaseOrdersSection(orders, openOrderId) {
               <input type="hidden" name="expectedReceived" value="${item.received}">
               <input type="number" name="quantity" min="1" max="${item.pending}" step="1" required
                 aria-label="Quantidade recebida de ${escapeHtml(item.name)}" placeholder="${item.pending}">
+              <input name="lotCode" maxlength="120" aria-label="Código do lote do fornecedor" placeholder="Lote (opcional)">
               <button class="primary-button" type="submit">Receber</button>
               <p class="form-message" role="alert"></p>
             </form>` : '—'],
@@ -135,7 +139,7 @@ function purchaseOrdersSection(orders, openOrderId) {
   </details>`;
 }
 
-function inventoryContent({ parts, movements, suppliers, purchases, purchaseOrders }, openOrderId) {
+function inventoryContent({ parts, movements, suppliers, purchases, purchaseOrders, lots }, openOrderId) {
   const catalog = table('Peças cadastradas', parts, [
     ['Código', row => `<span class="code">${escapeHtml(row.sku)}</span>`],
     ['Peça', row => escapeHtml(row.name)], ['Fornecedor', row => escapeHtml(row.supplier || '—')], ['Saldo', row => row.balance], ['Mínimo', row => row.minimum],
@@ -148,6 +152,16 @@ function inventoryContent({ parts, movements, suppliers, purchases, purchaseOrde
     ['Ações', row => `<button class="stock-edit" type="button" data-edit-part="${row.id}">Editar</button>`],
   ], 'Cadastre uma peça para registrar entradas e baixas.');
 
+  const partById = new Map(parts.map(part => [part.id, part]));
+  const lotSection = `<details class="card desk-card portal-publication"><summary>Lotes disponíveis</summary>
+    ${table('Saldo por lote', lots, [
+      ['Peça', row => escapeHtml(partById.get(row.part_id).name)],
+      ['Lote', row => escapeHtml(lotLabel(row))],
+      ['Fornecedor', row => escapeHtml(row.supplier || '—')],
+      ['Pedido', row => row.purchase_id ? purchaseCode(row.purchase_id) : '—'],
+      ['Saldo', row => row.available],
+    ], 'Nenhum lote com saldo.')}</details>`;
+
   const adjustment = parts.length ? form('Movimentar estoque', 'adjustStock', `
     <label>Operação<select name="kind" required>
       ${option('entry', 'Entrada')}${option('exit', 'Saída manual')}
@@ -155,7 +169,7 @@ function inventoryContent({ parts, movements, suppliers, purchases, purchaseOrde
   `, 'Registrar movimento') : '';
 
   return `<section class="inventory-layout" aria-label="Controle de estoque">
-    <div>${catalog}${purchasesSection(purchases)}${purchaseOrdersSection(purchaseOrders, openOrderId)}${movementTable('Últimas movimentações', movements)}</div>
+    <div>${catalog}${lotSection}${purchasesSection(purchases)}${purchaseOrdersSection(purchaseOrders, openOrderId)}${movementTable('Últimas movimentações', movements)}</div>
     <div><button class="stock-edit" type="button" data-new-stock-part hidden>Novo cadastro</button>${partForm(suppliers)}${adjustment}${supplierSection(suppliers)}</div>
   </section>`;
 }
@@ -220,7 +234,7 @@ async function renderInventory(current) {
         return;
       } else if (action === 'receivePurchaseItem') {
         await deskCall(action, Number(values.itemId), {
-          quantity: Number(values.quantity), expectedReceived: Number(values.expectedReceived),
+          quantity: Number(values.quantity), expectedReceived: Number(values.expectedReceived), lotCode: values.lotCode,
         });
         if (active()) await load('Recebimento registrado no estoque.', Number(values.purchaseId));
         return;
@@ -320,19 +334,59 @@ function orderStockSection() {
   </details>`;
 }
 
+function orderTraceability(usage, rmas) {
+  const eligible = usage.filter(row => row.supplier && !row.reversed_by
+    && row.quantity > rmas.filter(rma => rma.usage_id === row.id && rma.status !== 'Cancelado')
+      .reduce((total, rma) => total + rma.quantity, 0));
+  return `${table('Origem das peças aplicadas', usage, [
+    ['Peça', row => escapeHtml(row.name)],
+    ['Lote', row => escapeHtml(lotLabel(row))],
+    ['Fornecedor', row => escapeHtml(row.supplier || '—')],
+    ['Compra', row => row.purchase_id ? `${purchaseCode(row.purchase_id)} · ${dateTime.format(new Date(row.purchase_date))}` : '—'],
+    ['Quantidade', row => row.reversed_by ? `${row.quantity} (estornada)` : row.quantity],
+  ], 'Nenhuma baixa com lote registrado nesta OS.')}
+  ${eligible.length ? form('Abrir troca com fornecedor', 'openRMA', `
+    <label class="full-width">Peça aplicada<select name="usageId" required>
+      ${option('', 'Selecione a peça e o lote')}
+      ${eligible.map(row => option(row.id, `${row.name} · ${lotLabel(row)} · ${row.supplier}`)).join('')}
+    </select></label>
+    <label>Quantidade<input name="quantity" type="number" min="1" step="1" value="1" required></label>
+    ${textInput('Protocolo do fornecedor', 'protocol', 120)}
+    ${textInput('Motivo da troca', 'reason', 500, { required: true })}
+  `, 'Registrar RMA') : ''}
+  ${rmas.map(row => `<details class="purchase-entry" data-rma-case="${row.id}">
+    <summary>RMA #${row.id} · ${escapeHtml(row.name)} · ${row.status}</summary>
+    <p>${row.quantity} un. · ${escapeHtml(row.supplier)} · ${escapeHtml(row.reason)}</p>
+    ${table('Histórico da troca', row.history, [
+      ['Data', event => dateTime.format(new Date(event.created_at))],
+      ['Situação', event => escapeHtml(event.status)],
+      ['Protocolo', event => escapeHtml(event.protocol || '—')],
+      ['Resolução', event => escapeHtml(event.resolution || '—')],
+    ], '')}
+    ${['Resolvido', 'Cancelado'].includes(row.status) ? '' : form('Atualizar troca', 'updateRMA', `
+      <input type="hidden" name="rmaId" value="${row.id}">
+      <label>Situação<select name="status">${rmaStatuses.map(status => option(status, status, status === row.status)).join('')}</select></label>
+      <label>Protocolo<input name="protocol" maxlength="120" value="${escapeHtml(row.protocol)}"></label>
+      <label class="full-width">Resolução<input name="resolution" maxlength="500" value="${escapeHtml(row.resolution)}"></label>
+    `, 'Salvar atualização')}
+  </details>`).join('')}`;
+}
+
 function bindOrderStock(container, order, id, current) {
   const target = container.querySelector('[data-order-stock]');
   if (!target) return;
 
-  async function load(feedback = '') {
-    const { parts, needs, movements } = await deskCall('orderInventory', id);
+  async function load(feedback = '', openRmaId) {
+    const { parts, needs, movements, lots, usage, rmas } = await deskCall('orderInventory', id);
     if (!current()) return;
     const available = parts.filter(part => part.balance > 0);
     const closed = ['Entregue', 'Cancelada'].includes(order.status);
 
     target.innerHTML = `<p class="desk-feedback" role="status">${escapeHtml(feedback)}</p>
       ${closed ? '<p>Reabra a ordem para dar baixa em novas peças.</p>' : available.length
-        ? form('Dar baixa em peça', 'consumePart', stockFields(available), 'Registrar baixa')
+        ? form('Dar baixa em peça', 'consumePart', `${stockFields(available)}
+          <label class="full-width">Lote retirado do estoque<select name="lotId"></select></label>
+        `, 'Registrar baixa')
         : '<p>Sem peças com saldo disponível. Registre uma entrada em <a class="text-link" href="#estoque">Estoque e peças</a>.</p>'}
       ${!closed && parts.length ? form('Registrar peça pendente', 'setPartNeed', `
         <label>Peça<select name="partId" required>${partOptions(parts)}</select></label>
@@ -343,10 +397,34 @@ function bindOrderStock(container, order, id, current) {
         ['Peça', row => `${escapeHtml(row.sku)} · ${escapeHtml(row.name)}`],
         ['Quantidade pendente', row => row.quantity],
       ], 'Nenhuma peça pendente nesta OS.')}
-      ${movementTable('Histórico de peças da OS', movements, { inOrder: true })}`;
+      ${movementTable('Histórico de peças da OS', movements, { inOrder: true })}
+      ${orderTraceability(usage, rmas)}`;
+
+    if (openRmaId) target.querySelector(`[data-rma-case="${openRmaId}"]`).open = true;
+    const consumption = target.querySelector('[data-action="consumePart"]');
+    if (consumption) {
+      const { partId, lotId } = consumption.elements;
+      function showLots() {
+        lotId.innerHTML = option('', 'Usar os lotes mais antigos primeiro') + lots.filter(lot => lot.part_id === Number(partId.value))
+          .map(lot => option(lot.id, `${lotLabel(lot)} · ${lot.supplier || 'Sem fornecedor'} · saldo ${lot.available}`)).join('');
+      }
+      partId.addEventListener('change', showLots);
+      showLots();
+    }
 
     bindInventoryForms(target, async (action, values) => {
-      await deskCall(action, id, stockPayload(values));
+      if (action === 'openRMA') {
+        const rmaId = await deskCall(action, id, { ...values, usageId: Number(values.usageId), quantity: Number(values.quantity) });
+        if (current()) await load('Troca registrada.', rmaId);
+        return;
+      }
+      if (action === 'updateRMA') {
+        const rmaId = Number(values.rmaId);
+        await deskCall(action, id, rmaId, values);
+        if (current()) await load('Troca atualizada.', rmaId);
+        return;
+      }
+      await deskCall(action, id, { ...stockPayload(values), lotId: values.lotId ? Number(values.lotId) : null });
       if (current()) await load(action === 'setPartNeed' ? 'Pendência salva.' : 'Baixa registrada.');
     });
 

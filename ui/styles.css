@@ -406,6 +406,6 @@ form label.consent-choice { display: flex; align-items: center; }
 .purchase-entry { margin-top: 13px; padding: 11px 0 0; border-top: 1px solid var(--line); }
 .purchase-entry summary { font-size: 13px; }
 .purchase-entry > p { margin-top: 8px; }
-.purchase-receive { display: grid; grid-template-columns: minmax(58px, 80px) max-content; gap: 6px; align-items: center; }
+.purchase-receive { display: grid; grid-template-columns: minmax(58px, 80px) minmax(100px, 140px) max-content; gap: 6px; align-items: center; }
 .purchase-receive .primary-button { margin: 0; }
 .purchase-receive .form-message { grid-column: 1 / -1; }

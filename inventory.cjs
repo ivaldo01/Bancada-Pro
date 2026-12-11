@@ -1,4 +1,5 @@
 const { createPurchaseOrders, migratePurchaseOrders } = require('./purchase-orders.cjs');
+const { createStockLots, migrateStockLots } = require('./stock-lots.cjs');
 const { whatsappNumber } = require('./whatsapp.cjs');
 
 const maxQuantity = 2_147_483_647;
@@ -52,6 +53,7 @@ function migrateInventory(database) {
   if (!database.prepare('PRAGMA table_info(stock_movements)').all().some(column => column.name === 'purchase_item_id')) {
     database.exec('ALTER TABLE stock_movements ADD COLUMN purchase_item_id INTEGER REFERENCES purchase_order_items(id)');
   }
+  migrateStockLots(database);
 }
 
 function quantity(value, min, label) {
@@ -62,6 +64,7 @@ function quantity(value, min, label) {
 }
 
 function createInventory(database, { field, identifier, transaction }) {
+  const lots = createStockLots(database, { field, identifier, quantity, transaction });
   const parts = database.prepare(`
     SELECT parts.*, suppliers.name AS supplier FROM stock_parts AS parts
     LEFT JOIN stock_suppliers AS suppliers ON suppliers.id = parts.supplier_id
@@ -89,7 +92,7 @@ function createInventory(database, { field, identifier, transaction }) {
     LEFT JOIN purchase_order_items AS purchased ON purchased.id = movements.purchase_item_id
   `;
 
-  function movement({ partId, orderId = null, kind, delta, note, reversalOf = null, satisfiedNeed = 0, purchaseItemId = null }) {
+  function movement({ partId, orderId = null, kind, delta, note, reversalOf = null, satisfiedNeed = 0, purchaseItemId = null, lotId = null, lotCode = '' }) {
     const part = adjust.get(delta, partId, delta, maxQuantity);
     if (!part) {
       if (!database.prepare('SELECT 1 FROM stock_parts WHERE id = ?').get(partId)) {
@@ -97,7 +100,9 @@ function createInventory(database, { field, identifier, transaction }) {
       }
       throw new Error(delta < 0 ? 'Saldo insuficiente para a baixa.' : 'A entrada excede o limite de saldo da peça.');
     }
-    return append.run(partId, orderId, kind, delta, part.balance, note, reversalOf, satisfiedNeed, purchaseItemId).lastInsertRowid;
+    const id = append.run(partId, orderId, kind, delta, part.balance, note, reversalOf, satisfiedNeed, purchaseItemId).lastInsertRowid;
+    lots.applyMovement(id, { partId, kind, delta, reversalOf, lotId, lotCode });
+    return id;
   }
 
   const currentNeed = database.prepare('SELECT quantity FROM order_part_needs WHERE order_id = ? AND part_id = ?');
@@ -149,6 +154,8 @@ function createInventory(database, { field, identifier, transaction }) {
   const purchases = createPurchaseOrders(database, { field, identifier, transaction, quantity, purchaseList, movement });
   return {
     ...purchases,
+    openRMA: lots.openRMA,
+    updateRMA: lots.updateRMA,
 
     inventory() {
       return {
@@ -156,6 +163,7 @@ function createInventory(database, { field, identifier, transaction }) {
         suppliers: suppliers.all(),
         purchases: purchaseList(),
         purchaseOrders: purchases.purchaseOrders(),
+        lots: lots.availableLots(),
         movements: database.prepare(`${movementView} ORDER BY movements.id DESC LIMIT 50`).all(),
       };
     },
@@ -235,6 +243,9 @@ function createInventory(database, { field, identifier, transaction }) {
       if (!orderStatus.get(identifier(orderId))) throw new Error('Ordem de serviço não encontrada.');
       return {
         parts: parts.all(),
+        lots: lots.availableLots(),
+        usage: lots.orderUsage(orderId),
+        rmas: lots.orderRMAs(orderId),
         needs: database.prepare(`
           SELECT needs.part_id, needs.quantity, parts.sku, parts.name FROM order_part_needs AS needs
           JOIN stock_parts AS parts ON parts.id = needs.part_id
@@ -248,6 +259,7 @@ function createInventory(database, { field, identifier, transaction }) {
       const partId = identifier(input.partId);
       const units = quantity(input.quantity, 1, 'a quantidade');
       const note = field(input.note, 'a observação', 500);
+      const lotId = input.lotId == null ? null : identifier(input.lotId);
       return transaction(database, () => {
         const order = orderStatus.get(identifier(orderId));
         if (!order) throw new Error('Ordem de serviço não encontrada.');
@@ -256,7 +268,7 @@ function createInventory(database, { field, identifier, transaction }) {
         }
         const pending = currentNeed.get(orderId, partId)?.quantity ?? 0;
         const satisfiedNeed = Math.min(units, pending);
-        const id = movement({ partId, orderId, kind: 'consumption', delta: -units, note, satisfiedNeed });
+        const id = movement({ partId, orderId, kind: 'consumption', delta: -units, note, satisfiedNeed, lotId });
         if (satisfiedNeed) setNeed(orderId, partId, pending - satisfiedNeed);
         return id;
       });
@@ -273,6 +285,7 @@ function createInventory(database, { field, identifier, transaction }) {
         if (!original) throw new Error('Baixa não encontrada nesta OS.');
         const reversal = database.prepare('SELECT id FROM stock_movements WHERE reversal_of = ?').get(movementId);
         if (reversal) return reversal.id;
+        lots.assertReversible(movementId);
         const id = movement({
           partId: original.part_id, orderId, kind: 'reversal', delta: -original.delta,
           note: 'Estorno de baixa da OS', reversalOf: movementId,
