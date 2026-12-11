@@ -53,9 +53,13 @@ Para abrir o portal de demonstração, execute `npm run preview` e acesse `http:
 
 O projeto da Vercel usa `vercel.json` para servir a rota `/os/<token>` e a função `/api/public-order`. A função lê as publicações no Upstash Redis, usando as variáveis de servidor `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`. Para consultar publicações, use uma credencial de leitura no projeto da Vercel.
 
-O token de uma OS tem 32 caracteres em Base64 URL-safe, gerados a partir de 24 bytes aleatórios. O armazenamento espera um documento JSON na chave `bancada:public-order:<sha256-do-token-em-hex>`. O documento requer `published: true`, `orderCode`, `device`, `status` e `receivedAt`. São opcionais `customerLabel`, `dueDate`, `timeline` (eventos com `status` e `at`), `publicUpdate` (com `text` e, opcionalmente, `technician` e `at`) e `expiresAt`. Use datas de previsão em `AAAA-MM-DD` e instantes em ISO 8601 UTC. O conteúdo deve ser selecionado para exibição pública. Para revogar acesso, remova a publicação ou marque `published: false`.
+O token de uma OS tem 32 caracteres em Base64 URL-safe, gerados a partir de 24 bytes aleatórios. O armazenamento espera um documento JSON na chave `bancada:public-order:<sha256-do-token-em-hex>`. O documento requer `published: true`, `orderCode`, `device`, `status` e `receivedAt`. São opcionais `customerLabel`, `dueDate`, `timeline` (eventos com `status` e `at`), `publicUpdate` (com `text` e, opcionalmente, `technician` e `at`) e `expiresAt`. Use datas de previsão em `AAAA-MM-DD` e instantes em ISO 8601 UTC. O conteúdo deve ser selecionado para exibição pública. Para revogar pelo desktop, use **Revogar link atual** na ficha da OS.
 
-A publicação de uma OS a partir do desktop, as fotos públicas, o orçamento e o WhatsApp serão integrados nas próximas entregas do portal.
+Na ficha da OS, a seção **Publicar no portal da OS** permite escrever a nota pública e selecionar as fotos e a exibição do primeiro nome do cliente. A estação publica os dados atuais da ordem em uma cópia pública. Para mostrar mudanças posteriores, use **Atualizar publicação**. A revogação invalida o link e uma nova publicação gera outro.
+
+Configure no desktop `BANCADA_PORTAL_URL` com o endereço HTTPS do hub e `BANCADA_PORTAL_PUBLICATION_TOKEN` com um segredo de ao menos 32 caracteres. Configure na Vercel o mesmo segredo para a função de publicação e `UPSTASH_REDIS_PUBLICATION_TOKEN` com uma credencial de escrita no Redis da publicação. O token de leitura público continua apenas no servidor e separado da credencial de publicação.
+
+A aprovação de orçamento e a inclusão do link em avisos automáticos do WhatsApp seguem nas próximas entregas do portal.
 
 ## Etapas
 

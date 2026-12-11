@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Acompanhar ordem de serviço | Bancada Pro</title>
   <link rel="stylesheet" href="/portal/portal.css">
   <script src="/portal/portal.js" defer></script>
@@ -49,6 +49,10 @@
         <h2>Última atualização do técnico</h2>
         <p class="update-byline" id="update-byline" hidden></p>
         <p class="update-text" id="update-text"></p>
+      </section>
+      <section class="card" id="photo-section" hidden>
+        <h2>Fotos do atendimento</h2>
+        <div class="public-photos" id="public-photos"></div>
       </section>
       <div class="refresh-controls">
         <button id="refresh" type="button">Atualizar acompanhamento</button>

@@ -1,0 +1,141 @@
+const { randomBytes } = require('node:crypto');
+const { maxPublicPhotos, validPublicPhoto } = require('./portal/photo-policy.cjs');
+
+function portalClient(env = process.env, request = fetch) {
+  const credential = env.BANCADA_PORTAL_PUBLICATION_TOKEN;
+  if (!env.BANCADA_PORTAL_URL || typeof credential !== 'string' || credential.length < 32) return null;
+  let origin;
+  try {
+    const url = new URL(env.BANCADA_PORTAL_URL);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    origin = url.origin;
+  } catch {
+    return null;
+  }
+
+  return {
+    origin,
+    async submit(token, snapshot) {
+      const method = snapshot ? 'PUT' : 'DELETE';
+      const response = await request(new URL('/api/publish-order', origin), {
+        method,
+        headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, snapshot }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok || (await response.json()).published !== Boolean(snapshot)) {
+        throw new Error('O hub não confirmou a alteração.');
+      }
+    },
+  };
+}
+
+function createOrderPublication(database, getOrder, client, encodePhoto) {
+  const state = database.prepare(`
+    SELECT orders.tracking_token, publication.origin, publication.published_at,
+           publication.selection, publication.busy_until
+    FROM service_orders AS orders LEFT JOIN order_portal_publication AS publication ON orders.id = publication.order_id
+    WHERE orders.id = ?
+  `);
+  const reserve = database.prepare(`
+    INSERT INTO order_portal_publication (order_id, origin, busy_until)
+    VALUES (?, ?, ?)
+    ON CONFLICT(order_id) DO UPDATE SET busy_until = excluded.busy_until
+    WHERE order_portal_publication.busy_until <= ? AND order_portal_publication.origin = excluded.origin
+    RETURNING order_id
+  `);
+
+  function saved(id) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
+    const row = state.get(id);
+    if (!row) throw new Error('Ordem de serviço não encontrada.');
+    return row;
+  }
+
+  function details(id) {
+    const row = saved(id);
+    const compatibleHub = !row.origin || row.origin === client?.origin;
+    return {
+      configured: Boolean(client && compatibleHub),
+      differentHub: Boolean(client && !compatibleHub),
+      canRevoke: Boolean(row.origin),
+      publishedAt: row.published_at,
+      selection: row.selection ? JSON.parse(row.selection) : null,
+      url: row.published_at ? new URL(`/os/${row.tracking_token}`, row.origin).href : null,
+    };
+  }
+
+  function prepare(id, input) {
+    const order = getOrder(id);
+    const note = typeof input?.note === 'string' ? input.note.trim() : '';
+    const photoIds = input?.photoIds;
+    if (note.length > 2000 || !Array.isArray(photoIds) || photoIds.length > maxPublicPhotos
+        || new Set(photoIds).size !== photoIds.length
+        || photoIds.some(photoId => !Number.isSafeInteger(photoId) || !order.photos.some(photo => photo.id === photoId))) {
+      throw new Error('Confira a nota e as fotos selecionadas desta ordem.');
+    }
+    const selection = { note, includeName: input.includeName === true, photoIds };
+    const photos = photoIds.map(photoId => encodePhoto(order.photos.find(photo => photo.id === photoId).bytes));
+    if (!photos.every(validPublicPhoto)) throw new Error('Uma foto não pôde ser preparada para o portal.');
+
+    const receivedAt = order.created_at;
+    const timestamp = new Date().toISOString();
+    const snapshot = {
+      published: true,
+      orderCode: `OS-${String(order.id).padStart(6, '0')}`,
+      device: order.model,
+      status: order.status,
+      receivedAt,
+      dueDate: order.due_date,
+      customerLabel: selection.includeName ? order.customer.split(/\s+/)[0] : '',
+      timeline: order.history.slice(0, 80).map(({ status, created_at }) => ({ status, at: created_at })),
+      publicUpdate: note ? { text: note, at: timestamp } : null,
+      photos,
+    };
+    return { snapshot, selection, timestamp };
+  }
+
+  async function change(id, input) {
+    const previous = saved(id);
+    if (!client) throw new Error('Configure o endereço e a credencial de publicação do portal.');
+    if (previous.origin && previous.origin !== client.origin) {
+      throw new Error('Use o hub original da OS para atualizar ou revogar a publicação.');
+    }
+
+    const payload = input === null ? null : prepare(id, input);
+    const now = Date.now();
+    const until = now + 60_000;
+    if (!reserve.get(id, client.origin, until, now)) throw new Error('Já existe uma atualização em andamento para esta OS.');
+    try {
+      // Reload the token after claiming the order in case another window just revoked it.
+      const { tracking_token: token } = saved(id);
+      if (input === null) {
+        await client.submit(token);
+        database.exec('BEGIN IMMEDIATE');
+        try {
+          database.prepare('UPDATE service_orders SET tracking_token = ? WHERE id = ?').run(randomBytes(24).toString('base64url'), id);
+          database.prepare('DELETE FROM order_portal_publication WHERE order_id = ?').run(id);
+          database.exec('COMMIT');
+        } catch (error) {
+          database.exec('ROLLBACK');
+          throw error;
+        }
+      } else {
+        const { snapshot, selection, timestamp } = payload;
+        await client.submit(token, snapshot);
+        database.prepare(`
+          UPDATE order_portal_publication SET published_at = ?, selection = ?
+          WHERE order_id = ? AND busy_until = ?
+        `).run(timestamp, JSON.stringify(selection), id, until);
+      }
+      return details(id);
+    } finally {
+      database.prepare('UPDATE order_portal_publication SET busy_until = 0 WHERE order_id = ? AND busy_until = ?').run(id, until);
+    }
+  }
+
+  return { details, change };
+}
+
+module.exports = { createOrderPublication, portalClient };

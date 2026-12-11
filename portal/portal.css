@@ -70,3 +70,6 @@ footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var
   .card { padding: 20px; }
   .portal-content { gap: 15px; }
 }
+
+.public-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 8px; }
+.public-photos img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: #f4f6f9; }

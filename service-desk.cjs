@@ -77,7 +77,14 @@ function migrateServiceDesk(database) {
   `);
   migrateWhatsApp(database);
   database.exec(`
-    UPDATE app_settings SET value = '5' WHERE key = 'schema_version' IN ('1', '2', '3', '4');
+    CREATE TABLE IF NOT EXISTS order_portal_publication (
+      order_id INTEGER PRIMARY KEY REFERENCES service_orders(id),
+      origin TEXT NOT NULL,
+      busy_until INTEGER NOT NULL DEFAULT 0,
+      published_at TEXT,
+      selection TEXT
+    ) STRICT;
+    UPDATE app_settings SET value = '6' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5');
     COMMIT;
   `);
 }
@@ -233,7 +240,7 @@ function createServiceDesk(database) {
       const order = database.prepare(`${orderDetails} WHERE orders.id = ?`).get(identifier(id));
       if (!order) throw new Error('Ordem de serviço não encontrada.');
       const history = database.prepare('SELECT status, created_at FROM order_status_history WHERE order_id = ? ORDER BY id DESC').all(id);
-      const photos = database.prepare('SELECT mime_type, bytes FROM order_photos WHERE order_id = ? ORDER BY id').all(id);
+      const photos = database.prepare('SELECT id, mime_type, bytes FROM order_photos WHERE order_id = ? ORDER BY id').all(id);
       const exit = latestExitCheck.get(id);
       return {
         ...order, checklist: JSON.parse(order.checklist), history, photos, statuses,
