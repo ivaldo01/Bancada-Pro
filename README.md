@@ -159,3 +159,9 @@ Para habilitar, configure `UPSTASH_REDIS_TELEMETRY_WRITE_TOKEN` no hub. Use `UPS
 Abra a OS e use **Imprimir etiqueta** ou **Salvar etiqueta em PDF**. O formato é 80 × 50 mm, com número da OS, aparelho, cliente, prazo e QR interno. Selecione a mídia de 80 × 50 mm na impressora térmica. Ao imprimir o PDF, use tamanho real.
 
 Em **Ordens de serviço → Abrir OS pela etiqueta**, selecione o campo e use um leitor QR que funcione como teclado e esteja configurado para enviar Enter. Também é possível digitar o número da OS. A consulta funciona offline na estação que tem a ordem cadastrada. O QR carrega somente o identificador interno.
+
+### Base de conhecimento da bancada
+
+Na ficha da OS, abra **Base de conhecimento da bancada**. Em uma OS pronta ou entregue, registre o sintoma técnico, diagnóstico, solução e tempo efetivo em bancada. O registro leva as peças baixadas na OS no momento em que for salvo. Use a mesma descrição técnica para sintomas equivalentes.
+
+A consulta cruza o modelo e a descrição do sintoma sem diferenciar acentos, maiúsculas e pontuação. Cada sugestão mostra quantas OS concluídas tiveram o mesmo diagnóstico, solução e conjunto de peças, além do tempo médio e da média dos pagamentos ativos registrados. Reparos sem pagamento entram apenas na média de tempo. A base fica no SQLite da bancada.

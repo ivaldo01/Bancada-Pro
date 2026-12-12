@@ -233,6 +233,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly ? '' : budgetSection(order.budget)}
     ${readOnly ? '' : cardPaymentSection()}
     ${readOnly ? '' : warrantySection()}
+    ${readOnly ? '' : repairKnowledgeSection()}
     ${!readOnly ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
@@ -446,6 +447,7 @@ function bindDeskActions(container, data, id, current) {
   if (id) bindOrderStock(container, data, id, current);
   bindOrderCardPayments(container, data, id, current);
   bindOrderWarranty(container, id, current);
+  bindRepairKnowledge(container, id, current);
   bindBudget(container, id, current);
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);

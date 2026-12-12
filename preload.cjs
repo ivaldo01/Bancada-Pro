@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  repairKnowledge: (id, search) => ipcRenderer.invoke('desk:repairKnowledge', id, search),
+  saveRepairKnowledge: (id, input) => ipcRenderer.invoke('desk:saveRepairKnowledge', id, input),
   findWarrantyDevices: query => ipcRenderer.invoke('desk:findWarrantyDevices', query),
   deviceHistory: id => ipcRenderer.invoke('desk:deviceHistory', id),
   orderWarranty: id => ipcRenderer.invoke('desk:orderWarranty', id),
