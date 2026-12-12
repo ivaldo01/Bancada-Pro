@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('bancada', {
   findLabelOrder: value => ipcRenderer.invoke('desk:findLabelOrder', value),
   outputOrderLabel: (id, action) => ipcRenderer.invoke('desk:outputOrderLabel', id, action),
   saveReceipt: id => ipcRenderer.invoke('desk:saveReceipt', id),
+  storeBrand: () => ipcRenderer.invoke('desk:storeBrand'),
+  saveStoreBrand: input => ipcRenderer.invoke('desk:saveStoreBrand', input),
   licenseStatus: () => ipcRenderer.invoke('desk:licenseStatus'),
   refreshLicense: () => ipcRenderer.invoke('desk:refreshLicense'),
   backupStatus: () => ipcRenderer.invoke('desk:backupStatus'),

@@ -209,7 +209,8 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     <p class="form-message" id="receipt-message" role="status"></p>
     ${intakeSummary(order.checklist)}
     <article class="card desk-card" id="receipt">
-      <p class="receipt-brand"><strong>Bancada Pro</strong> · Silva &amp; CO. Systems</p>
+      <p class="receipt-brand">${currentStoreBrand?.logo ? `<img src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : ''}
+        <strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong> · ${currentStoreBrand?.name ? 'Bancada Pro · ' : ''}Silva &amp; CO. Systems</p>
       <h2>Comprovante de entrada <span class="code">${orderCode(order.id)}</span></h2>
       <dl class="receipt-fields">
         <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>

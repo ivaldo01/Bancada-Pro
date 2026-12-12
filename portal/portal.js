@@ -148,7 +148,18 @@ function dateLabel(date) {
   return date ? date.split('-').reverse().join('/') : 'A confirmar';
 }
 
+function showStoreBrand(brand) {
+  const logo = elements['public-store-logo'];
+  logo.hidden = !brand?.logo;
+  if (brand?.logo) logo.src = `data:image/png;base64,${brand.logo}`;
+  else logo.removeAttribute('src');
+  elements['public-store-monogram'].hidden = !logo.hidden;
+  elements['public-store-name'].textContent = brand?.name || 'Bancada Pro';
+  elements['public-store-signature'].textContent = brand?.name ? 'Bancada Pro · Silva & CO. Systems' : 'Silva & CO. Systems';
+}
+
 function showOrder(order, example) {
+  showStoreBrand(order.brand);
   elements['order-code'].textContent = order.orderCode;
   elements['order-status'].textContent = statusLabel(order.status);
   elements['order-heading'].hidden = false;
@@ -195,6 +206,7 @@ function showOrder(order, example) {
 }
 
 function showNotice(message, retry) {
+  showStoreBrand(null);
   elements['order-heading'].hidden = true;
   elements.example.hidden = true;
   elements.order.hidden = true;

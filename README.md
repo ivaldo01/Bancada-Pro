@@ -175,3 +175,7 @@ O hub aceita uma pergunta pendente por vez, até dez por link ativo. A função 
 O mesmo modelo aprovado em `WHATSAPP_PUBLIC_UPDATE_TEMPLATE` também envia um aviso quando o hub confirma uma pergunta. Para clientes com autorização, o aviso inclui o código da OS e o botão de acompanhamento. O texto da pergunta e a resposta ficam no portal. Antes do envio, a bancada confere se a pergunta ainda está pendente. Falhas temporárias na consulta usam a fila de novas tentativas.
 
 No editor de orçamento, marque **Adicional opcional** nos itens que o cliente pode escolher. O portal mostra esses itens desmarcados e recalcula o total conforme a seleção. O hub registra os extras aceitos junto à revisão aprovada, e a bancada mostra quais foram escolhidos ao consultar a aprovação. Os avisos de aprovação e o valor sugerido no pagamento da OS usam o total aceito.
+
+### Identidade da loja
+
+Em **Configurações → Identidade da loja**, salve o nome da assistência e um logotipo PNG ou JPEG de até 2 MB. A bancada usa a identidade no menu e nos comprovantes de entrada, incluindo o PDF enviado pelo WhatsApp. O portal incorpora a marca na próxima publicação de cada OS. Para voltar à identidade padrão, deixe o nome em branco e remova o logotipo.
