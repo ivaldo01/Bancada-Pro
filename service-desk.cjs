@@ -1,3 +1,4 @@
+const { migrateRepairKnowledge, createRepairKnowledge } = require('./repair-knowledge.cjs');
 const { migrateWarranty, createWarranty } = require('./warranty.cjs');
 const { migrateCardPayments, createCardPayments } = require('./card-payments.cjs');
 const { randomBytes } = require('node:crypto');
@@ -7,7 +8,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 21;
+const schemaVersion = 22;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -112,6 +113,7 @@ function migrateServiceDesk(database) {
   migrateInventory(database);
   migrateCardPayments(database);
   migrateWarranty(database);
+  migrateRepairKnowledge(database);
   database.exec(`
     UPDATE app_settings SET value = '${schemaVersion}' WHERE key = 'schema_version'
       AND CAST(value AS INTEGER) BETWEEN 1 AND ${schemaVersion};
@@ -196,6 +198,7 @@ function createServiceDesk(database) {
     ...createInventory(database, { field, identifier, transaction }),
     ...createCardPayments(database, { field, identifier, transaction }),
     ...createWarranty(database, { field, identifier, transaction }),
+    ...createRepairKnowledge(database, { field, identifier, transaction }),
     dashboard: () => readDashboard(database),
 
     saveBudget(id, items) {
