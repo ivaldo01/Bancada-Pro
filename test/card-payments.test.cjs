@@ -35,3 +35,30 @@ test('preserva a taxa aplicada e calcula líquido e lucro em centavos', t => {
   desk.setStatus(second, 'Cancelada');
   assert.throws(() => desk.registerCardPayment(second, { ...input, expectedFeeBps: 500 }), /cancelada/);
 });
+
+test('registra Pix e dinheiro, mantém comissão histórica e concilia a gaveta', t => {
+  const database = openStorage(':memory:');
+  t.after(() => database.close());
+  const desk = createServiceDesk(database);
+  const customerId = desk.addCustomer({ name: 'Cliente' });
+  const deviceId = desk.addDevice({ customerId, category: 'Celular', model: 'Aparelho' });
+  const order = () => desk.addOrder({ deviceId, reportedIssue: 'Carga', checklist: [], photos: [] });
+  const cashOrder = order();
+  const pixOrder = order();
+  const amount = { grossCents: 10000, costCents: 2000 };
+  assert.throws(() => desk.registerCardPayment(cashOrder, { ...amount, method: 'cash', commissionCents: 500 }), /técnico/);
+  desk.updateSchedule(cashOrder, { technician: 'Ana' });
+  const id = desk.registerCardPayment(cashOrder, { ...amount, method: 'cash', commissionCents: 500 });
+  desk.updateSchedule(cashOrder, { technician: 'Depois' });
+  desk.registerCardPayment(pixOrder, { ...amount, method: 'pix' });
+  const [cash] = desk.orderCardPayments(cashOrder).payments;
+  assert.deepEqual([cash.method, cash.net_cents, cash.profit_cents, cash.technician], ['cash', 10000, 7500, 'Ana']);
+  desk.addCashMovement({ kind: 'entry', amountCents: 1000, description: 'Fundo de troco' });
+  desk.addCashMovement({ kind: 'exit', amountCents: 1500, description: 'Sangria' });
+  assert.equal(desk.cardFinance().cashBalance, 9500);
+  desk.voidCardPayment(cashOrder, id, 'Devolução');
+  assert.equal(desk.cardFinance().cashBalance, -500);
+  assert.equal(desk.cardFinance().cashMovements.length, 4);
+  assert.throws(() => desk.voidCardPayment(cashOrder, id, 'Repetição'), /não encontrado/);
+  assert.equal(desk.cardFinance().cashBalance, -500);
+});

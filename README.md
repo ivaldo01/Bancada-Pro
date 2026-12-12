@@ -107,11 +107,13 @@ Para uma peça comprada de fornecedor e aplicada na OS, use **Abrir troca com fo
 4. Estoque, garantia, financeiro e comissões.
 5. Licenciamento, backups e sincronização com o hub na Vercel.
 
-### Pagamento no cartão
+### Pagamentos e caixa
 
-No **Financeiro**, configure a taxa total de cada maquininha para cada número de parcelas usado pela loja. Na OS, abra **Pagamento no cartão**, escolha a taxa e informe o total passado no cartão e os custos diretos do reparo. O orçamento da OS, quando disponível, preenche a sugestão de valor recebido. O líquido é o total menos a taxa arredondada ao centavo. O lucro desconta também os custos informados, inclusive quando o resultado é negativo.
+Na OS, abra **Pagamento da OS** e registre o recebimento em cartão, Pix ou dinheiro, junto dos custos diretos e da comissão em reais, quando houver um técnico responsável. O lucro desconta a taxa, os custos e a comissão. Cada OS aceita um pagamento ativo. O registro preserva a taxa do cartão e o técnico na data do lançamento.
 
-Cada OS aceita um pagamento no cartão ativo. O registro guarda o nome, as parcelas e a taxa aplicada na venda, mesmo se a configuração mudar depois. Para corrigir o lançamento, estorne o registro local com um motivo e faça um novo lançamento. O estorno no cartão deve ser feito junto à operadora.
+No **Financeiro**, configure a taxa total de cada maquininha por número de parcelas. Em **Caixa em dinheiro**, o saldo soma recebimentos em espécie e entradas manuais e desconta saídas e estornos em espécie. Use **Movimentar caixa** para registrar o fundo de troco, reforços e sangrias. Pix e cartão aparecem no histórico de pagamentos.
+
+Para corrigir um lançamento, estorne o registro local com um motivo e faça um novo. Quando houver devolução ao cliente, realize a operação pelo meio de pagamento original.
 
 ### Histórico e garantia por aparelho
 

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('bancada', {
   deviceHistory: id => ipcRenderer.invoke('desk:deviceHistory', id),
   orderWarranty: id => ipcRenderer.invoke('desk:orderWarranty', id),
   registerWarranty: (id, input) => ipcRenderer.invoke('desk:registerWarranty', id, input),
+  addCashMovement: input => ipcRenderer.invoke('desk:addCashMovement', input),
   cardFinance: () => ipcRenderer.invoke('desk:cardFinance'),
   orderCardPayments: id => ipcRenderer.invoke('desk:orderCardPayments', id),
   saveCardRate: input => ipcRenderer.invoke('desk:saveCardRate', input),
