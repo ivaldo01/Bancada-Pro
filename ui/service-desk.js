@@ -144,7 +144,10 @@ function orderPage({ devices, orders, maxPhotos, maxPhotoSize }) {
     </label>
   `, 'Abrir ordem de serviço') : '<p>Cadastre um <a class="text-link" href="#equipamentos">equipamento</a> para abrir uma ordem de serviço.</p>';
 
-  return registration + table('Ordens registradas', orders, [
+  return form('Abrir OS pela etiqueta', 'findLabelOrder', `
+    <label>QR da bancada ou número da OS<input name="labelCode" maxlength="32" autocomplete="off"
+      placeholder="OS-000123" required><small>Selecione o campo e leia o QR com o leitor configurado para enviar Enter.</small></label>
+  `, 'Abrir OS') + registration + table('Ordens registradas', orders, [
     ['Código', row => `<a class="text-link code" href="#ordens/${row.id}">${orderCode(row.id)}</a>`],
     ['Cliente', row => escapeHtml(row.customer)], ['Equipamento', row => escapeHtml(row.model)],
     ['Status', row => escapeHtml(row.status)], ['Técnico', row => escapeHtml(row.technician || 'Sem técnico')],
@@ -200,7 +203,9 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly ? '' : `<div class="desk-actions">${inBoard
       ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
-      <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button></div>`}
+      <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button>
+      <button class="stock-edit" type="button" data-order-label="print">Imprimir etiqueta</button>
+      <button class="stock-edit" type="button" data-order-label="pdf">Salvar etiqueta em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
     ${intakeSummary(order.checklist)}
     <article class="card desk-card" id="receipt">
@@ -460,6 +465,23 @@ function bindDeskActions(container, data, id, current) {
     }
     editor.addEventListener('submit', event => submitDesk(event, editor, data, id, current));
   }
+  const labelButtons = [...container.querySelectorAll('[data-order-label]')];
+  for (const button of labelButtons) {
+    button.addEventListener('click', async () => {
+      const message = container.querySelector('#receipt-message');
+      labelButtons.forEach(control => { control.disabled = true; });
+      message.textContent = '';
+      try {
+        const action = button.dataset.orderLabel;
+        const completed = await deskCall('outputOrderLabel', id, action);
+        if (current() && completed) message.textContent = action === 'pdf' ? 'Etiqueta salva.' : 'Etiqueta enviada à impressora.';
+      } catch (error) {
+        if (current()) message.textContent = error.message;
+      } finally {
+        labelButtons.forEach(control => { control.disabled = false; });
+      }
+    });
+  }
   const receipt = container.querySelector('[data-receipt]');
   if (!receipt) return;
 
@@ -490,6 +512,11 @@ async function submitDesk(event, editor, data, id, current) {
 
   try {
     let result;
+    if (action === 'findLabelOrder') {
+      const match = await deskCall(action, values.labelCode);
+      if (current()) location.hash = `#ordens/${match}`;
+      return;
+    }
     if (action === 'addOrder') {
       const files = formData.getAll('photos').filter(file => file.name);
       if (files.length > data.maxPhotos || files.some(file => file.size > data.maxPhotoSize)) {
@@ -513,6 +540,11 @@ async function submitDesk(event, editor, data, id, current) {
     }
 
     if (!current()) return;
+    if (action === 'findLabelOrder') {
+      const match = await deskCall(action, values.labelCode);
+      if (current()) location.hash = `#ordens/${match}`;
+      return;
+    }
     if (action === 'addOrder') {
       deskFeedback = 'Ordem de serviço aberta.';
       location.hash = `ordens/${result}`;

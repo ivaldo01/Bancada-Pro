@@ -10,6 +10,7 @@ const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 const { createStationLicense } = require('./station-license.cjs');
+const { labelSize, labelCode, readLabelOrderId, renderOrderLabel } = require('./order-label.cjs');
 const { localBackups } = require('./local-backup.cjs');
 
 let database;
@@ -294,6 +295,61 @@ app.whenReady().then(async () => {
       }
     });
   }
+
+  ipcMain.handle('desk:findLabelOrder', (_event, value) => {
+    try {
+      if (!database) throw new Error('Banco de dados local indisponível.');
+      const id = readLabelOrderId(value);
+      if (!database.prepare('SELECT 1 FROM service_orders WHERE id = ?').get(id)) {
+        throw new Error('Esta OS não foi encontrada nesta bancada.');
+      }
+      return { value: id };
+    } catch (error) {
+      return { error: error.code ? 'Não foi possível consultar o banco local.' : error.message };
+    }
+  });
+
+  ipcMain.handle('desk:outputOrderLabel', async (event, id, action) => {
+    if (!desk) return { error: 'Banco de dados local indisponível.' };
+    if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
+    let labelWindow;
+    try {
+      const order = desk.getOrder(id);
+      const window = BrowserWindow.fromWebContents(event.sender);
+      let destination;
+      if (action === 'pdf') {
+        const result = await dialog.showSaveDialog(window, {
+          title: 'Salvar etiqueta 80 × 50 mm',
+          defaultPath: `${labelCode(id)}-etiqueta.pdf`,
+          filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        });
+        if (result.canceled || !result.filePath) return { value: false };
+        destination = result.filePath;
+      }
+      const markup = await renderOrderLabel(order);
+      labelWindow = new BrowserWindow({
+        show: false, parent: window, title: 'Etiqueta de bancada',
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+      });
+      await labelWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(markup));
+      if (destination) {
+        const pdf = await labelWindow.webContents.printToPDF({ preferCSSPageSize: true });
+        await writeFile(destination, pdf);
+        return { value: true };
+      }
+      const printed = await new Promise((resolve, reject) => {
+        labelWindow.webContents.print({ silent: false, pageSize: labelSize, margins: { marginType: 'none' } }, (success, reason) => {
+          if (success || reason === 'Print job canceled') resolve(success);
+          else reject(new Error('Não foi possível imprimir. Confira a impressora ou salve a etiqueta em PDF.'));
+        });
+      });
+      return { value: printed };
+    } catch (error) {
+      return { error: error.code ? 'Não foi possível gerar a etiqueta.' : error.message };
+    } finally {
+      if (labelWindow && !labelWindow.isDestroyed()) labelWindow.destroy();
+    }
+  });
 
   ipcMain.handle('desk:saveReceipt', async (event, id) => {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
