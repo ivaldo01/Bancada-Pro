@@ -153,3 +153,9 @@ A validação envia o identificador da estação e a versão instalada ao hub. A
 O hub pode guardar a versão instalada e o horário UTC da última validação bem-sucedida de cada estação. O registro é atualizado por estação e expira após 30 dias sem novo contato. A autorização offline continua disponível mesmo quando o armazenamento da telemetria falha.
 
 Para habilitar, configure `UPSTASH_REDIS_TELEMETRY_WRITE_TOKEN` no hub. Use `UPSTASH_REDIS_TELEMETRY_URL` para um Redis dedicado ou a URL padrão `UPSTASH_REDIS_REST_URL`. Para consultar, configure a mesma URL e `UPSTASH_REDIS_TELEMETRY_READ_TOKEN` em um terminal administrativo. Execute `node scripts/station-telemetry.cjs estacao-teste-01` com até 50 identificadores do cadastro de licenças. A consulta mostra a versão e o último contato ou indica quando a estação está sem registro.
+
+### Etiqueta térmica de bancada
+
+Abra a OS e use **Imprimir etiqueta** ou **Salvar etiqueta em PDF**. O formato é 80 × 50 mm, com número da OS, aparelho, cliente, prazo e QR interno. Selecione a mídia de 80 × 50 mm na impressora térmica. Ao imprimir o PDF, use tamanho real.
+
+Em **Ordens de serviço → Abrir OS pela etiqueta**, selecione o campo e use um leitor QR que funcione como teclado e esteja configurado para enviar Enter. Também é possível digitar o número da OS. A consulta funciona offline na estação que tem a ordem cadastrada. O QR carrega somente o identificador interno.
