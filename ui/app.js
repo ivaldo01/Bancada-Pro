@@ -27,6 +27,65 @@ let renderVersion = 0;
 let deskFeedback;
 let whatsappStatus = 'WhatsApp automático indisponível na prévia.';
 
+let currentStoreBrand = null;
+
+function paintStoreBrand(brand) {
+  currentStoreBrand = brand;
+  const logo = document.querySelector('#store-logo');
+  logo.hidden = !brand?.logo;
+  if (brand?.logo) logo.src = `data:image/png;base64,${brand.logo}`;
+  else logo.removeAttribute('src');
+  document.querySelector('#store-monogram').hidden = !logo.hidden;
+  document.querySelector('#store-name').textContent = brand?.name || 'Bancada Pro';
+  document.querySelector('#store-signature').textContent = brand?.name ? 'Bancada Pro · Silva & CO. Systems' : 'Silva & CO. Systems';
+  document.querySelector('#store-heading').textContent = brand?.name || 'Assistência técnica';
+}
+
+async function renderStoreBrand(current) {
+  const target = content.querySelector('#store-brand-settings');
+  function show(feedback = '') {
+    if (!current()) return;
+    target.innerHTML = `<p class="desk-feedback" role="status">${escapeHtml(feedback)}</p>
+      ${form('Identidade da loja', 'saveStoreBrand', `
+        <label>Nome da loja<input name="name" maxlength="80" value="${escapeHtml(currentStoreBrand?.name)}"></label>
+        <label>Novo logotipo<input name="image" type="file" accept="image/png,image/jpeg">
+          <small>PNG ou JPEG de até 2 MB.</small>
+        </label>
+        ${currentStoreBrand?.logo ? '<label class="consent-choice"><input type="checkbox" name="removeLogo"> Remover logotipo atual</label>' : ''}
+        <p class="full-width">Para aplicar a identidade aos links existentes, atualize a publicação das OS.</p>
+      `, 'Salvar identidade')}`;
+    const editor = target.querySelector('form');
+    editor.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = editor.querySelector('button');
+      button.disabled = true;
+      try {
+        const image = editor.elements.image.files[0];
+        if (image && image.size > 2 * 1024 * 1024) throw new Error('Selecione um PNG ou JPEG de até 2 MB.');
+        const brand = await deskCall('saveStoreBrand', {
+          name: editor.elements.name.value, removeLogo: editor.elements.removeLogo?.checked,
+          ...(image ? { image: await image.arrayBuffer() } : {}),
+        });
+        paintStoreBrand(brand);
+        show('Identidade salva.');
+      } catch (error) {
+        if (current()) editor.querySelector('.form-message').textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  try {
+    const brand = await deskCall('storeBrand');
+    if (!current()) return;
+    paintStoreBrand(brand);
+    show();
+  } catch (error) {
+    if (current()) target.textContent = error.message;
+  }
+}
+
 function render() {
   const version = ++renderVersion;
   const current = () => version === renderVersion;
@@ -78,9 +137,10 @@ function render() {
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
       ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
-    ${active.id === 'configuracoes' && window.bancada ? '<div id="station-license"></div><div id="local-backup"></div>' : ''}
+    ${active.id === 'configuracoes' && window.bancada ? '<div id="store-brand-settings"></div><div id="station-license"></div><div id="local-backup"></div>' : ''}
   `;
   if (active.id === 'configuracoes' && window.bancada) {
+    void renderStoreBrand(current);
     void renderLocalBackup(current);
     void renderStationLicense(current);
   }
@@ -200,5 +260,15 @@ window.addEventListener('hashchange', () => {
   render();
   content.focus();
 });
-render();
-showStorageStatus();
+async function start() {
+  if (window.bancada) {
+    try {
+      paintStoreBrand(await deskCall('storeBrand'));
+    } catch {
+      // Use the default brand if the database is unavailable.
+    }
+  }
+  render();
+  void showStorageStatus();
+}
+void start();

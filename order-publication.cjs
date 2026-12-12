@@ -99,7 +99,7 @@ function publicRevision(selection, previous) {
   return { revision, summary: [message, photos].filter(Boolean).join(' ') };
 }
 
-function createOrderPublication(database, getOrder, client, encodePhoto) {
+function createOrderPublication(database, getOrder, client, encodePhoto, readBrand = () => null) {
   const whatsapp = createWhatsAppQueue(database);
   const budgets = orderBudget(database);
   const state = database.prepare(`
@@ -178,8 +178,10 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
 
     const receivedAt = order.created_at;
     const timestamp = new Date().toISOString();
+    const brand = readBrand();
     const snapshot = {
       published: true,
+      ...(brand ? { brand } : {}),
       orderCode: `OS-${String(order.id).padStart(6, '0')}`,
       device: order.model,
       status: order.status,

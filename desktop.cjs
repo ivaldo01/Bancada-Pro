@@ -1,3 +1,4 @@
+const { createStoreBrand } = require('./store-brand.cjs');
 const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell } = require('electron');
 const QRCode = require('qrcode');
 const { renderWhatsAppReceipt } = require('./whatsapp-receipt.cjs');
@@ -31,6 +32,17 @@ function compressPublicPhoto(bytes) {
     if (jpeg.length && jpeg.length <= maxPublicPhotoBytes) return jpeg.toString('base64');
   }
   throw new Error('Uma das fotos selecionadas é grande demais para o portal.');
+}
+
+function normalizeStoreLogo(bytes) {
+  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const jpeg = bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+  if (!png && !jpeg) throw new Error('Use um logotipo em PNG ou JPEG.');
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) throw new Error('O arquivo do logotipo não pôde ser lido.');
+  const { width, height } = image.getSize();
+  const dimension = width >= height ? 'width' : 'height';
+  return image.resize({ [dimension]: Math.min(128, Math.max(width, height)), quality: 'best' }).toPNG().toString('base64');
 }
 
 function createWindow() {
@@ -177,8 +189,18 @@ app.whenReady().then(async () => {
     void checkLicense();
   }
 
+  const storeBrand = database && createStoreBrand(database, normalizeStoreLogo);
+  ipcMain.handle('desk:storeBrand', () => ({ value: storeBrand?.get() ?? null }));
+  ipcMain.handle('desk:saveStoreBrand', (_event, input) => {
+    if (!storeBrand) return { error: 'Banco de dados local indisponível.' };
+    try {
+      return { value: storeBrand.save(input) };
+    } catch (error) {
+      return { error: error.code ? 'Não foi possível salvar a identidade da loja.' : error.message };
+    }
+  });
   const hub = integrationsPaused ? null : portalClient();
-  const publication = desk && createOrderPublication(database, desk.getOrder, hub, compressPublicPhoto);
+  const publication = desk && createOrderPublication(database, desk.getOrder, hub, compressPublicPhoto, storeBrand?.get);
   if (publication && hub) {
     let polling = false;
     const checkBudget = async () => {
@@ -224,7 +246,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  const sender = integrationsPaused ? null : metaSender(process.env, fetch, renderWhatsAppReceipt);
+  const sender = integrationsPaused ? null : metaSender(process.env, fetch, data => renderWhatsAppReceipt(data, storeBrand?.get()));
   const readReceipts = integrationsPaused ? null : receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({
     value: {

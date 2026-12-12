@@ -30,7 +30,9 @@ body { margin: 0; }
 .portal-width { width: min(calc(100% - 28px), 650px); margin-inline: auto; }
 .portal-header { background: var(--navy); border-bottom: 3px solid var(--gold); color: #fff; }
 .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 13px; padding-block: 17px; }
-.brand { display: flex; align-items: center; gap: 9px; }
+.brand { display: flex; min-width: 0; align-items: center; gap: 9px; overflow-wrap: anywhere; }
+.brand .monogram, .store-logo { flex: 0 0 37px; }
+.store-logo { width: 37px; height: 37px; object-fit: contain; background: white; border-radius: 8px; }
 .brand strong, .brand small { display: block; }
 .brand strong { font-size: 18px; line-height: 1.2; }
 .brand small { font: 10px Cinzel, serif; color: #f2d18a; margin-top: 4px; }

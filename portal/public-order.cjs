@@ -1,3 +1,4 @@
+const { projectStoreBrand } = require('./store-brand.cjs');
 const { createHash } = require('node:crypto');
 const { maxPublicPhotos, validPublicPhoto } = require('./photo-policy.cjs');
 const { projectBudget } = require('./budget.cjs');
@@ -53,6 +54,7 @@ function projectSnapshot(snapshot, now = Date.now()) {
   const photos = (Array.isArray(snapshot.photos) ? snapshot.photos : [])
     .slice(0, maxPublicPhotos).filter(validPublicPhoto);
   const budget = projectBudget(snapshot.budget);
+  const brand = projectStoreBrand(snapshot.brand);
   const updateText = publicText(snapshot.publicUpdate?.text, 2000);
   const lastQuestion = Array.isArray(snapshot.questions) ? snapshot.questions.at(-1) : null;
   const question = typeof lastQuestion?.id === 'string' && /^[a-f0-9]{32}$/.test(lastQuestion.id)
@@ -63,6 +65,7 @@ function projectSnapshot(snapshot, now = Date.now()) {
     orderCode, device, status, receivedAt, timeline,
     ...(photos.length ? { photos } : {}),
     ...(budget ? { budget } : {}),
+    ...(brand ? { brand } : {}),
     ...(question?.text ? { question } : {}),
     customerLabel: publicText(snapshot.customerLabel, 100),
     dueDate: publicDate(snapshot.dueDate),
