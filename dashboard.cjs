@@ -1,3 +1,5 @@
+const { paymentMonthTotals } = require('./card-payments.cjs');
+
 function readDashboard(database) {
   database.exec('BEGIN');
   try {
@@ -48,8 +50,9 @@ function readDashboard(database) {
       ORDER BY orders.id DESC LIMIT 12
     `).all();
 
+    const paymentMonths = paymentMonthTotals(database, metrics.today);
     database.exec('COMMIT');
-    return { metrics, activity, recent };
+    return { metrics, activity, recent, paymentMonths };
   } catch (error) {
     database.exec('ROLLBACK');
     throw error;

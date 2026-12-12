@@ -36,6 +36,27 @@ function migrateCardPayments(database) {
       ALTER TABLE card_payments ADD COLUMN technician TEXT NOT NULL DEFAULT '';
     `);
   }
+  if (!columns.some(column => column.name === 'parts_cents')) {
+    database.exec('ALTER TABLE card_payments ADD COLUMN parts_cents INTEGER CHECK (parts_cents BETWEEN 0 AND gross_cents)');
+  }
+}
+
+function paymentMonthTotals(database, today) {
+  return database.prepare(`
+    SELECT strftime('%Y-%m', created_at, 'localtime') AS month,
+           count(*) AS count,
+           sum(gross_cents) AS gross,
+           sum(fee_cents) AS fees,
+           sum(gross_cents - fee_cents) AS net,
+           sum(gross_cents - fee_cents - cost_cents - commission_cents) AS profit,
+           sum(coalesce(parts_cents, 0)) AS parts,
+           sum(CASE WHEN parts_cents IS NOT NULL THEN gross_cents - parts_cents ELSE 0 END) AS services,
+           sum(CASE WHEN parts_cents IS NULL THEN gross_cents ELSE 0 END) AS unclassified
+    FROM card_payments
+    WHERE voided_at IS NULL
+      AND date(created_at, 'localtime') BETWEEN date(?, 'start of month', '-11 months') AND ?
+    GROUP BY month ORDER BY month DESC
+  `).all(today, today);
 }
 
 function createCardPayments(database, { field, identifier, transaction }) {
@@ -109,6 +130,7 @@ function createCardPayments(database, { field, identifier, transaction }) {
       const gross = integer(input.grossCents, 1, 9999999999, 'o valor recebido');
       const cost = integer(input.costCents, 0, 9999999999, 'os custos do reparo');
       const commission = integer(input.commissionCents ?? 0, 0, gross, 'o valor da comissão');
+      const parts = input.partsCents == null ? null : integer(input.partsCents, 0, gross, 'a parcela do pagamento referente a peças');
       const rateId = method === 'card' ? identifier(input.rateId) : null;
       return transaction(database, () => {
         const { status, technician } = checkOrder(id);
@@ -123,9 +145,9 @@ function createCardPayments(database, { field, identifier, transaction }) {
         if (existing) throw new Error('Esta OS já tem um pagamento ativo.');
         const fee = Math.floor((gross * rate.fee_bps + 5000) / 10000);
         return database.prepare(`
-          INSERT INTO card_payments (order_id, terminal, installments, fee_bps, gross_cents, fee_cents, cost_cents, method, commission_cents, technician)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(id, rate.terminal, rate.installments, rate.fee_bps, gross, fee, cost, method, commission, technician).lastInsertRowid;
+          INSERT INTO card_payments (order_id, terminal, installments, fee_bps, gross_cents, fee_cents, cost_cents, method, commission_cents, technician, parts_cents)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(id, rate.terminal, rate.installments, rate.fee_bps, gross, fee, cost, method, commission, technician, parts).lastInsertRowid;
       });
     },
 
@@ -141,4 +163,4 @@ function createCardPayments(database, { field, identifier, transaction }) {
   };
 }
 
-module.exports = { migrateCardPayments, createCardPayments };
+module.exports = { migrateCardPayments, createCardPayments, paymentMonthTotals };
