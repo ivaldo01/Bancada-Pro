@@ -6,6 +6,15 @@ let displayedBudget;
 const orderToken = /^\/os\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1];
 
 let displayedQuestion;
+let loadingOrder = false;
+let submitting = false;
+
+function updateControls() {
+  const busy = loadingOrder || submitting;
+  for (const id of ['retry', 'refresh', 'approve-budget', 'question-answer', 'send-answer']) {
+    elements[id].disabled = busy;
+  }
+}
 
 function showQuestion(question, closed) {
   displayedQuestion = question;
@@ -21,14 +30,15 @@ function showQuestion(question, closed) {
 elements['question-form'].addEventListener('submit', async event => {
   event.preventDefault();
   const question = displayedQuestion;
-  const button = elements['send-answer'];
-  if (!question || question.answered || button.disabled || !orderToken) return;
-  button.disabled = true;
+  if (!question || question.answered || submitting || loadingOrder || !orderToken) return;
+  const answer = elements['question-answer'].value;
+  submitting = true;
+  updateControls();
   try {
     const response = await fetch('/api/order-question', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(8000),
-      body: JSON.stringify({ action: 'respond', token: orderToken, id: question.id, answer: elements['question-answer'].value }),
+      body: JSON.stringify({ action: 'respond', token: orderToken, id: question.id, answer }),
     });
     if (displayedQuestion?.id !== question.id) return;
     if (response.status === 404 || response.status === 409) {
@@ -40,7 +50,8 @@ elements['question-form'].addEventListener('submit', async event => {
   } catch {
     elements['question-message'].textContent = 'Não foi possível confirmar a resposta. Tente novamente.';
   } finally {
-    button.disabled = false;
+    submitting = false;
+    updateControls();
   }
 });
 
@@ -67,11 +78,10 @@ function showBudget(budget, example, orderStatus) {
 
 async function approveBudget() {
   const budget = displayedBudget;
-  if (!budget || budget.approvedAt || !orderToken) return;
+  if (!budget || budget.approvedAt || submitting || loadingOrder || !orderToken) return;
   if (!window.confirm(`Aprovar o orçamento de ${money.format(budget.totalCents / 100)}?`)) return;
-  const button = elements['approve-budget'];
-  button.disabled = true;
-  elements.refresh.disabled = true;
+  submitting = true;
+  updateControls();
   try {
     const response = await fetch('/api/approve-budget', {
       method: 'POST',
@@ -92,8 +102,8 @@ async function approveBudget() {
   } catch {
     elements['budget-message'].textContent = 'Não foi possível confirmar a aprovação. Atualize o acompanhamento antes de tentar novamente.';
   } finally {
-    button.disabled = false;
-    elements.refresh.disabled = false;
+    submitting = false;
+    updateControls();
   }
 }
 
@@ -166,8 +176,9 @@ async function loadOrder(refreshing = false) {
     return;
   }
 
-  elements.retry.disabled = true;
-  elements.refresh.disabled = true;
+  if (loadingOrder) return;
+  loadingOrder = true;
+  updateControls();
   elements['refresh-status'].textContent = refreshing ? 'Atualizando…' : '';
   try {
     const response = await fetch(`/api/public-order?token=${encodeURIComponent(orderToken)}`, {
@@ -186,8 +197,8 @@ async function loadOrder(refreshing = false) {
     if (refreshing) elements['refresh-status'].textContent = 'Não foi possível atualizar. Tente novamente.';
     else showNotice('Não foi possível consultar a ordem agora.', true);
   } finally {
-    elements.retry.disabled = false;
-    elements.refresh.disabled = false;
+    loadingOrder = false;
+    updateControls();
   }
 }
 
