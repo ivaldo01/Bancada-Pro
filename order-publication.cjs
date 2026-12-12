@@ -3,6 +3,10 @@ const { orderBudget } = require('./order-budget.cjs');
 const { createWhatsAppQueue } = require('./whatsapp.cjs');
 const { maxPublicPhotos, validPublicPhoto } = require('./portal/photo-policy.cjs');
 
+function retryablePortalError(message) {
+  return Object.assign(new Error(message), { retryable: true });
+}
+
 function portalClient(env = process.env, request = fetch) {
   const credential = env.BANCADA_PORTAL_PUBLICATION_TOKEN;
   if (!env.BANCADA_PORTAL_URL || typeof credential !== 'string' || credential.length < 32) return null;
@@ -16,14 +20,27 @@ function portalClient(env = process.env, request = fetch) {
   }
 
   async function call(method, token, snapshot) {
-    const response = await request(new URL('/api/publish-order', origin), {
-      method,
-      headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, snapshot }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(12_000),
-    });
-    const result = await response.json();
+    let response;
+    try {
+      response = await request(new URL('/api/publish-order', origin), {
+        method,
+        headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, snapshot }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(12_000),
+      });
+    } catch {
+      throw retryablePortalError('Sem conexão com o portal.');
+    }
+    if (response.status === 408 || response.status === 429 || response.status >= 500) {
+      throw retryablePortalError('Portal temporariamente indisponível.');
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Confira a credencial de publicação do portal.');
+    }
+    const result = await response.json().catch(() => null);
+    if (!result && response.ok) throw retryablePortalError('O portal enviou uma resposta incompleta.');
+    if (!result) throw new Error('O hub recusou a alteração.');
     if (result.error === 'budget_already_approved') {
       throw new Error('O cliente aprovou a versão publicada. Consulte a aprovação antes de atualizar o portal.');
     }
@@ -35,7 +52,7 @@ function portalClient(env = process.env, request = fetch) {
     origin,
     async submit(token, snapshot) {
       const result = await call(snapshot ? 'PUT' : 'DELETE', token, snapshot);
-      if (result.published !== Boolean(snapshot)) throw new Error('O hub não confirmou a alteração.');
+      if (result.published !== Boolean(snapshot)) throw retryablePortalError('O hub não confirmou a alteração.');
       return result;
     },
     async fetchBudget(token) {
@@ -80,6 +97,9 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     RETURNING order_id
   `);
 
+  const pendingByOrder = database.prepare('SELECT * FROM order_portal_pending WHERE order_id = ?');
+  const running = new Set();
+
   function recordApproval(id, summary) {
     const approved = budgets.recordApproval(id, summary);
     if (approved) whatsapp.enqueueApproval(id, approved);
@@ -105,11 +125,15 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
 
   function details(id) {
     const row = saved(id);
-    const compatibleHub = !row.origin || row.origin === client?.origin;
+    const pending = pendingByOrder.get(id);
+    const origin = row.origin ?? pending?.origin;
+    const compatibleHub = !origin || origin === client?.origin;
     return {
       configured: Boolean(client && compatibleHub),
       differentHub: Boolean(client && !compatibleHub),
-      canRevoke: Boolean(row.origin),
+      canRevoke: Boolean(origin),
+      pending: pending ? { revocation: pending.payload === null, failure: pending.failure } : null,
+      pendingSelection: pending?.payload ? JSON.parse(pending.payload).selection : null,
       budget: budgets.get(id),
       publishedAt: row.published_at,
       selection: row.selection ? JSON.parse(row.selection) : null,
@@ -151,14 +175,14 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     return { snapshot, selection, timestamp };
   }
 
-  async function change(id, input) {
+  async function change(id, input, prepared) {
     const previous = saved(id);
     if (!client) throw new Error('Configure o endereço e a credencial de publicação do portal.');
     if (previous.origin && previous.origin !== client.origin) {
       throw new Error('Use o hub original da OS para atualizar ou revogar a publicação.');
     }
 
-    const payload = input === null ? null : prepare(id, input);
+    const payload = input === null ? null : prepared ?? prepare(id, input);
     const now = Date.now();
     const until = now + 60_000;
     if (!reserve.get(id, client.origin, until, now)) throw new Error('Já existe uma atualização em andamento para esta OS.');
@@ -174,6 +198,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
           database.prepare('DELETE FROM order_portal_publication WHERE order_id = ?').run(id);
           whatsapp.cancelPortal(id, token);
           recordApproval(id, confirmation?.budget);
+          if (prepared !== undefined) database.prepare('DELETE FROM order_portal_pending WHERE order_id = ?').run(id);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -196,7 +221,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
           const { changes } = database.prepare(`
             UPDATE order_portal_publication SET published_at = ?, selection = ?, budget_check_after = 0
             WHERE order_id = ? AND busy_until = ?
-          `).run(timestamp, JSON.stringify(selection), id, until);
+          `).run(new Date().toISOString(), JSON.stringify(selection), id, until);
           if (!changes) throw new Error('A publicação mudou durante a atualização. Confira o link atual.');
           if (snapshot.budget && !snapshot.budget.approvedAt) {
             whatsapp.enqueueBudget(id, token, client.origin, snapshot.budget, timestamp);
@@ -204,6 +229,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
             whatsapp.enqueuePortal(id, token, client.origin, timestamp);
           }
           if (publicUpdate) whatsapp.updatePublicNotice(id, token, client.origin, publicUpdate, timestamp);
+          if (prepared !== undefined) database.prepare('DELETE FROM order_portal_pending WHERE order_id = ?').run(id);
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
@@ -214,6 +240,55 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     } finally {
       database.prepare('UPDATE order_portal_publication SET busy_until = 0 WHERE order_id = ? AND busy_until = ?').run(id, until);
     }
+  }
+
+  function requestChange(id, input) {
+    const row = saved(id);
+    const pending = pendingByOrder.get(id);
+    if (!client) throw new Error('Configure o endereço e a credencial de publicação do portal.');
+    const origin = row.origin ?? pending?.origin;
+    if (origin && origin !== client.origin) throw new Error('Use o hub original da OS.');
+    if (running.has(id)) throw new Error('Esta OS está sendo sincronizada. Aguarde a confirmação.');
+    if (input !== null && pending?.payload === null) {
+      throw new Error('Aguarde a confirmação da revogação antes de publicar um novo link.');
+    }
+    const payload = input === null ? null : JSON.stringify(prepare(id, input));
+    database.prepare(`
+      INSERT INTO order_portal_pending (order_id, origin, payload) VALUES (?, ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET payload = excluded.payload, attempts = 0, next_attempt_at = 0, failure = NULL
+    `).run(id, client.origin, payload);
+    return details(id);
+  }
+
+  async function processPending(now = Date.now()) {
+    if (!client || running.size) return false;
+    const row = database.prepare(`
+      SELECT pending.* FROM order_portal_pending AS pending
+      LEFT JOIN order_portal_publication AS published ON published.order_id = pending.order_id
+      WHERE pending.origin = ? AND pending.failure IS NULL AND pending.next_attempt_at <= ?
+        AND coalesce(published.busy_until, 0) <= ?
+      ORDER BY pending.next_attempt_at, pending.order_id LIMIT 1
+    `).get(client.origin, now, Date.now());
+    if (!row) return false;
+
+    running.add(row.order_id);
+    try {
+      const payload = row.payload === null ? null : JSON.parse(row.payload);
+      await change(row.order_id, payload?.selection ?? null, payload);
+    } catch (error) {
+      if (error.retryable) {
+        const delay = Math.min(300_000, 5_000 * 2 ** Math.min(row.attempts, 6));
+        database.prepare(`
+          UPDATE order_portal_pending SET attempts = attempts + 1, next_attempt_at = ? WHERE order_id = ?
+        `).run(now + delay, row.order_id);
+      } else {
+        const message = error.code ? 'Confira os dados antes de reenviar a operação.' : error.message;
+        database.prepare('UPDATE order_portal_pending SET failure = ? WHERE order_id = ?').run(message, row.order_id);
+      }
+    } finally {
+      running.delete(row.order_id);
+    }
+    return true;
   }
 
   async function refreshBudget(id) {
@@ -245,7 +320,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     return true;
   }
 
-  return { details, change, refreshBudget, pollBudget };
+  return { details, change, requestChange, processPending, refreshBudget, pollBudget };
 }
 
 module.exports = { createOrderPublication, portalClient };

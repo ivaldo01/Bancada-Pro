@@ -164,6 +164,7 @@ app.whenReady().then(async () => {
       if (polling || !net.online) return;
       polling = true;
       try {
+        await publication.processPending();
         await publication.pollBudget();
       } catch {
         if (budgetTimer) console.error('Falha ao consultar a aprovação de orçamento.');
@@ -174,7 +175,7 @@ app.whenReady().then(async () => {
     budgetTimer = setInterval(checkBudget, 5_000);
     void checkBudget();
   }
-  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'change'], ['refreshBudget', 'refreshBudget']]) {
+  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'requestChange'], ['refreshBudget', 'refreshBudget']]) {
     ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
       try {

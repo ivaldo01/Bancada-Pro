@@ -90,3 +90,82 @@ test('mantém a última confirmação quando o hub não responde e bloqueia oper
   await assert.rejects(() => publication.change(id, null), /Hub indisponível/);
   assert.equal(publication.details(id).url, confirmed.url);
 });
+
+test('persiste a publicação offline e retoma sem anunciar link antes da confirmação', async t => {
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  const directory = mkdtempSync(join(tmpdir(), 'bancada-portal-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const filename = join(directory, 'bancada.sqlite');
+  const env = { BANCADA_PORTAL_URL: 'https://fixture.example', BANCADA_PORTAL_PUBLICATION_TOKEN: 'f'.repeat(32) };
+  let online = false;
+  let calls = 0;
+  const client = portalClient(env, async (_url, options) => {
+    calls++;
+    if (!online) throw new TypeError('offline');
+    return Response.json({ published: options.method === 'PUT' });
+  });
+  let database = openStorage(filename);
+  t.after(() => { if (database.isOpen) database.close(); });
+  let desk = createServiceDesk(database);
+  const customerId = desk.addCustomer({ name: 'Cliente', phone: '85999990000', whatsappConsent: true });
+  const deviceId = desk.addDevice({ customerId, category: 'Celular', model: 'Teste' });
+  const id = desk.addOrder({ deviceId, reportedIssue: 'Carga', checklist: [], photos: [] });
+  let publication = createOrderPublication(database, desk.getOrder, client);
+  const queued = publication.requestChange(id, { photoIds: [], note: 'Atualização pública' });
+  assert.equal(queued.pendingSelection.note, 'Atualização pública');
+  assert.equal(queued.url, null);
+  const now = Date.now();
+  assert.equal(await publication.processPending(now), true);
+  assert.equal(await publication.processPending(now + 4999), false);
+  assert.equal(calls, 1);
+  assert.equal(database.prepare("SELECT count(*) AS total FROM whatsapp_outbox WHERE kind = 'portal' AND publication_revision IS NULL").get().total, 0);
+  database.close();
+
+  database = openStorage(filename);
+  desk = createServiceDesk(database);
+  publication = createOrderPublication(database, desk.getOrder, client);
+  assert.equal(publication.details(id).pendingSelection.note, 'Atualização pública');
+  online = true;
+  assert.equal(await publication.processPending(now + 5000), true);
+  const confirmed = publication.details(id);
+  assert.ok(confirmed.url);
+  assert.equal(confirmed.pending, null);
+  assert.equal(database.prepare("SELECT count(*) AS total FROM whatsapp_outbox WHERE kind = 'portal' AND publication_revision IS NULL").get().total, 1);
+
+  online = false;
+  const revocation = publication.requestChange(id, null);
+  assert.equal(revocation.pending.revocation, true);
+  assert.equal(revocation.url, confirmed.url);
+  assert.throws(() => publication.requestChange(id, { photoIds: [] }), /confirmação da revogação/);
+  assert.equal(await publication.processPending(now), true);
+  assert.equal(publication.details(id).url, confirmed.url);
+  online = true;
+  assert.equal(await publication.processPending(now + 5000), true);
+  assert.equal(publication.details(id).url, null);
+  assert.equal(publication.details(id).pending, null);
+});
+
+test('uma recusa definitiva do portal fica visível e permite reenviar após correção', async t => {
+  const database = openStorage(':memory:');
+  t.after(() => database.close());
+  const desk = createServiceDesk(database);
+  const customerId = desk.addCustomer({ name: 'Cliente' });
+  const deviceId = desk.addDevice({ customerId, category: 'Celular', model: 'Teste' });
+  const id = desk.addOrder({ deviceId, reportedIssue: 'Carga', checklist: [], photos: [] });
+  const env = { BANCADA_PORTAL_URL: 'https://fixture.example', BANCADA_PORTAL_PUBLICATION_TOKEN: 'f'.repeat(32) };
+  let authorized = false;
+  const client = portalClient(env, async () => authorized
+    ? Response.json({ published: true })
+    : Response.json({ error: 'forbidden' }, { status: 403 }));
+  const publication = createOrderPublication(database, desk.getOrder, client);
+  publication.requestChange(id, { photoIds: [] });
+  assert.equal(await publication.processPending(), true);
+  assert.match(publication.details(id).pending.failure, /credencial/);
+  assert.equal(await publication.processPending(), false);
+  authorized = true;
+  publication.requestChange(id, { photoIds: [] });
+  assert.equal(await publication.processPending(), true);
+  assert.ok(publication.details(id).url);
+});
