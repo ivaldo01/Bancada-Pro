@@ -126,3 +126,9 @@ Na OS entregue, abra **Histórico do aparelho e garantia** e registre o prazo em
 O Dashboard traz o faturamento do mês e um relatório dos últimos 12 meses com bruto, taxas, líquido e lucro após custos e comissões. Os totais agrupam pagamentos ativos por mês do recebimento. Ao estornar uma OS, o registro sai do total do mês original e continua no histórico do Financeiro.
 
 No lançamento, informe quanto do pagamento corresponde a peças. A diferença entra como serviço. Informe zero para um serviço sem peças ou deixe o campo vazio quando a divisão for desconhecida. Pagamentos anteriores à classificação também aparecem em **Sem classificação**.
+
+### Backup e restauração local
+
+O Bancada Pro cria uma cópia diária do SQLite enquanto o desktop está aberto e mantém as sete cópias automáticas mais recentes na pasta `backups` dos dados do aplicativo. As cópias incluem cadastros, ordens, fotos, estoque e financeiro. Em **Configurações → Backup e restauração**, use **Salvar backup em outra pasta** para guardar uma cópia fora do computador. Os arquivos contêm dados de clientes e devem ficar em local com acesso restrito.
+
+Para recuperar os dados, escolha **Restaurar backup**, selecione uma cópia criada pelo aplicativo e confirme o reinício. A aplicação valida o arquivo e preserva a base substituída na pasta `backups`. Avisos antigos que ainda estavam na fila do WhatsApp são cancelados para impedir reenvio. Confira os dados e as OS publicadas antes de usar **Reativar integrações** nas Configurações.

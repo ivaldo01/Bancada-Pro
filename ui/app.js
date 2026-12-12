@@ -78,7 +78,52 @@ function render() {
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
       ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
+    ${active.id === 'configuracoes' && window.bancada ? '<div id="local-backup"></div>' : ''}
   `;
+  if (active.id === 'configuracoes' && window.bancada) void renderLocalBackup(current);
+}
+
+async function renderLocalBackup(current) {
+  const target = content.querySelector('#local-backup');
+  let feedback = '';
+  async function load() {
+    const status = await deskCall('backupStatus');
+    if (!current()) return;
+    target.innerHTML = `<section class="card desk-card"><h2>Backup e restauração</h2>
+      <p>${status.latest ? `Último backup automático em ${displayDueDate(status.latest)}.` : 'Nenhum backup automático registrado.'} O aplicativo mantém até sete cópias diárias.</p>
+      ${status.integrationsPaused ? '<p>Após a restauração, confira os dados da loja e as OS publicadas antes de reativar o WhatsApp e o portal.</p>' : ''}
+      <p class="desk-feedback" role="status">${escapeHtml(feedback || status.restoreResult || status.backupError)}</p>
+      <div class="publication-actions">
+        ${status.connected ? '<button class="primary-button" type="button" data-backup-action="exportBackup">Salvar backup em outra pasta</button>' : ''}
+        <button class="publication-revoke" type="button" data-backup-action="restoreBackup">Restaurar backup</button>
+        ${status.integrationsPaused ? '<button class="primary-button" type="button" data-backup-action="resumeIntegrations">Reativar integrações</button>' : ''}
+      </div>
+    </section>`;
+    const buttons = [...target.querySelectorAll('[data-backup-action]')];
+    for (const button of buttons) {
+      button.addEventListener('click', async () => {
+        buttons.forEach(control => { control.disabled = true; });
+        const message = target.querySelector('[role="status"]');
+        try {
+          const result = await deskCall(button.dataset.backupAction);
+          if (button.dataset.backupAction === 'exportBackup' && result) {
+            feedback = `Backup salvo como ${result}.`;
+            if (current()) await load();
+          }
+        } catch (error) {
+          message.textContent = error.message;
+        } finally {
+          buttons.forEach(control => { control.disabled = false; });
+        }
+      });
+    }
+  }
+
+  try {
+    await load();
+  } catch (error) {
+    if (current()) target.textContent = error.message;
+  }
 }
 
 async function showStorageStatus() {

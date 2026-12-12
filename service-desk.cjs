@@ -7,6 +7,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
+const schemaVersion = 20;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -102,7 +103,8 @@ function migrateServiceDesk(database) {
   migrateCardPayments(database);
   migrateWarranty(database);
   database.exec(`
-    UPDATE app_settings SET value = '20' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19');
+    UPDATE app_settings SET value = '${schemaVersion}' WHERE key = 'schema_version'
+      AND CAST(value AS INTEGER) BETWEEN 1 AND ${schemaVersion};
     COMMIT;
   `);
 }
@@ -325,4 +327,4 @@ function createServiceDesk(database) {
   };
 }
 
-module.exports = { migrateServiceDesk, createServiceDesk };
+module.exports = { migrateServiceDesk, createServiceDesk, schemaVersion };
