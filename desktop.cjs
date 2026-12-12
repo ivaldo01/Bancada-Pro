@@ -251,7 +251,14 @@ app.whenReady().then(async () => {
           nextPickupCheck = now + 60_000;
           operations.push(Promise.resolve().then(() => queue.schedulePickupReminders(sender.reminderSchedule, now)));
         }
-        if (sender && license.status().allowed) operations.push(queue.deliverOne(sender));
+        if (sender && license.status().allowed) {
+          const confirmQuestion = hub && (async (origin, token, id) => {
+            if (hub.origin !== origin) return false;
+            const latest = (await hub.questions(token)).at(-1);
+            return latest?.id === id && !latest.answer;
+          });
+          operations.push(queue.deliverOne(sender, Date.now(), confirmQuestion));
+        }
         if (readReceipts) operations.push(queue.synchronizeReceipts(readReceipts));
         const results = await Promise.allSettled(operations);
         if (whatsappTimer && results.some(result => result.status === 'rejected')) {

@@ -42,7 +42,8 @@ function migrateWhatsApp(database) {
       provider_id TEXT,
       pickup_episode INTEGER REFERENCES order_status_history(id),
       reminder_days INTEGER,
-      payload_kind TEXT
+      payload_kind TEXT,
+      question_id TEXT
     ) STRICT;
   `);
   if (legacy) {
@@ -82,6 +83,9 @@ function migrateWhatsApp(database) {
     }
     if (!columns.some(column => column.name === 'payload_kind')) {
       database.exec('ALTER TABLE whatsapp_outbox ADD COLUMN payload_kind TEXT');
+    }
+    if (!columns.some(column => column.name === 'question_id')) {
+      database.exec('ALTER TABLE whatsapp_outbox ADD COLUMN question_id TEXT');
     }
   }
   database.exec(`
@@ -163,7 +167,7 @@ function createWhatsAppQueue(database) {
     updatePublicNotice(orderId, token, origin, update, timestamp) {
       database.prepare(`
         UPDATE whatsapp_outbox SET state = 'canceled', public_summary = NULL
-        WHERE order_id = ? AND publication_revision IS NOT NULL AND state = 'queued'
+        WHERE order_id = ? AND publication_revision IS NOT NULL AND question_id IS NULL AND state = 'queued'
       `).run(orderId);
       if (!update.summary) return;
       database.prepare(`
@@ -173,6 +177,21 @@ function createWhatsAppQueue(database) {
         JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
         WHERE orders.id = ? ON CONFLICT(event_key) DO NOTHING
       `).run(`update:${token}:${update.revision}`, token, origin, update.revision, update.summary, timestamp, orderId);
+    },
+
+    enqueueQuestionNotice(orderId, token, origin, question) {
+      database.prepare(`
+        INSERT INTO whatsapp_outbox
+          (order_id, kind, event_key, link_token, portal_origin, publication_revision, public_summary, recipient, created_at, question_id)
+        SELECT orders.id, 'portal', ?, ?, ?, ?, 'A assistência tem uma pergunta para você no acompanhamento da OS.', consent.phone, ?, ?
+        FROM service_orders AS orders
+        JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
+        JOIN order_portal_publication AS publication ON publication.order_id = orders.id
+        WHERE orders.id = ? AND orders.tracking_token = ? AND publication.origin = ?
+          AND publication.published_at IS NOT NULL AND orders.status NOT IN ('Entregue', 'Cancelada')
+          AND NOT EXISTS (SELECT 1 FROM order_portal_pending WHERE order_id = orders.id AND payload IS NULL)
+        ON CONFLICT(event_key) DO NOTHING
+      `).run(`question:${token}:${question.id}`, token, origin, question.id, question.askedAt, question.id, orderId, token, origin);
     },
 
     cancelPortal(orderId, token) {
@@ -221,6 +240,7 @@ function createWhatsAppQueue(database) {
           WHEN messages.reminder_days IS NOT NULL THEN 'Lembrete de retirada · ' || messages.reminder_days || ' dias'
           WHEN messages.payload_kind = 'receipt' THEN 'Comprovante de entrada'
           WHEN messages.payload_kind = 'pickup' THEN 'Aviso de retirada'
+          WHEN messages.question_id IS NOT NULL THEN 'Nova pergunta da assistência'
           WHEN messages.kind = 'portal' AND messages.publication_revision IS NOT NULL THEN 'Atualização pública da OS'
           WHEN messages.kind = 'portal' THEN 'Link de acompanhamento'
           WHEN messages.kind = 'budget_available' THEN 'Orçamento disponível'
@@ -260,13 +280,14 @@ function createWhatsAppQueue(database) {
       }
     },
 
-    async deliverOne(send, now = Date.now()) {
+    async deliverOne(send, now = Date.now(), confirmQuestion) {
       // A previous process might have stopped after Meta accepted the message.
       database.prepare("UPDATE whatsapp_outbox SET state = 'uncertain', public_summary = NULL WHERE state = 'sending' AND available_at <= ?").run(now);
       const eligible = alias => `(
         (${alias}.kind = 'status' AND (${alias}.reminder_days IS NULL OR $reminders = 1))
         OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NULL AND ${alias}.portal_origin = $portal)
-        OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NOT NULL AND ${alias}.portal_origin = $update)
+        OR (${alias}.kind = 'portal' AND ${alias}.publication_revision IS NOT NULL AND ${alias}.portal_origin = $update
+          AND (${alias}.question_id IS NULL OR $questions = 1))
         OR (${alias}.kind = 'budget_available' AND ${alias}.portal_origin = $budget)
         OR (${alias}.kind = 'budget_approved' AND $approval = 1)
       )`;
@@ -290,7 +311,7 @@ function createWhatsAppQueue(database) {
       `).get({
         lease: now + 60_000, now, portal: send.portalOrigin ?? '',
         budget: send.budgetOrigin ?? '', update: send.updateOrigin ?? '', approval: send.approvalConfigured ? 1 : 0,
-        reminders: send.reminderSchedule?.length ? 1 : 0,
+        reminders: send.reminderSchedule?.length ? 1 : 0, questions: confirmQuestion ? 1 : 0,
       });
       if (!job) return false;
 
@@ -303,7 +324,7 @@ function createWhatsAppQueue(database) {
                messages.link_token AS portalToken, messages.portal_origin AS portalOrigin,
                messages.kind, messages.budget_revision AS budgetRevision, messages.total_cents AS totalCents,
                json_extract(publication.selection, '$.budgetRevision') AS publishedRevision,
-               messages.publication_revision AS updateRevision, messages.public_summary AS publicSummary,
+               messages.publication_revision AS updateRevision, messages.public_summary AS publicSummary, messages.question_id AS questionId,
                json_extract(publication.selection, '$.publicRevision') AS currentUpdateRevision,
                orders.tracking_token AS currentToken, publication.published_at AS publishedAt
         FROM whatsapp_outbox AS messages
@@ -317,7 +338,7 @@ function createWhatsAppQueue(database) {
 
       const validLink = !event.portalToken || (event.portalToken === event.currentToken && event.publishedAt);
       const validBudget = event.kind !== 'budget_available' || event.budgetRevision === event.publishedRevision;
-      const validUpdate = !event.updateRevision || (event.updateRevision === event.currentUpdateRevision && event.publicSummary);
+      const validUpdate = event.questionId || !event.updateRevision || (event.updateRevision === event.currentUpdateRevision && event.publicSummary);
       const currentPickup = event.status !== 'Pronta' || (event.statusHistoryId === event.latestHistoryId && event.currentStatus === 'Pronta');
       const currentReminder = !event.pickupEpisode || (event.currentStatus === 'Pronta' && event.pickupEpisode === event.latestHistoryId);
       const stillAuthorized = () => database.prepare(`
@@ -325,7 +346,15 @@ function createWhatsAppQueue(database) {
         JOIN whatsapp_consent AS consent ON consent.customer_id = orders.customer_id
         WHERE orders.id = ?
       `).get(event.orderId)?.phone === job.recipient;
-      const valid = validLink && validBudget && validUpdate && currentPickup && currentReminder && event.authorizedPhone === job.recipient;
+      const stillPendingQuestion = () => database.prepare(`
+        SELECT 1 FROM service_orders AS orders
+        JOIN order_portal_publication AS publication ON publication.order_id = orders.id
+        WHERE orders.id = ? AND orders.tracking_token = ? AND publication.origin = ?
+          AND publication.published_at IS NOT NULL AND orders.status NOT IN ('Entregue', 'Cancelada')
+          AND NOT EXISTS (SELECT 1 FROM order_portal_pending WHERE order_id = orders.id AND payload IS NULL)
+      `).get(event.orderId, event.portalToken, event.portalOrigin);
+      const canSendQuestion = !event.questionId || stillPendingQuestion();
+      const valid = canSendQuestion && validLink && validBudget && validUpdate && currentPickup && currentReminder && event.authorizedPhone === job.recipient;
       const logReminder = valid && Boolean(event.reminderDays);
       if (logReminder) {
         database.prepare(`
@@ -333,11 +362,21 @@ function createWhatsAppQueue(database) {
           VALUES (?, ?, ?, 'sending')
         `).run(job.id, job.attempts, new Date(now).toISOString());
       }
-      const result = valid
+      let questionStillOpen = true;
+      let questionCheckFailed = false;
+      if (valid && event.questionId) {
+        try {
+          questionStillOpen = await confirmQuestion(event.portalOrigin, event.portalToken, event.questionId);
+        } catch {
+          questionCheckFailed = true;
+        }
+      }
+      const authorizedAtSend = () => stillAuthorized() && (!event.questionId || Boolean(stillPendingQuestion()));
+      const result = questionCheckFailed ? { state: 'retry' } : valid && questionStillOpen && authorizedAtSend()
         ? await send({
           orderId: event.orderId, status: event.status, recipient: job.recipient,
           portalToken: event.portalToken, portalOrigin: event.portalOrigin, kind: event.kind, totalCents: event.totalCents,
-          publicSummary: event.publicSummary, reminderDays: event.reminderDays, stillAuthorized,
+          publicSummary: event.publicSummary, reminderDays: event.reminderDays, stillAuthorized: authorizedAtSend,
           intakeReceipt: event.intake && event.status === 'Recebida'
             ? { category: event.category, model: event.model, receivedAt: event.receivedAt }
             : null,

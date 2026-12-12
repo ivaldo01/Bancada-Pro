@@ -68,6 +68,7 @@ function portalClient(env = process.env, request = fetch) {
         not_found: 'O link da OS não está ativo.',
         limit: 'Este link atingiu o limite de dez perguntas.',
       };
+      if (response.status === 404 && text === undefined) return [];
       if (!response.ok || !Array.isArray(result.questions)) {
         throw new Error(messages[result.error] ?? 'Não foi possível consultar ou publicar a pergunta.');
       }
@@ -320,7 +321,13 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
       if (['Entregue', 'Cancelada'].includes(getOrder(id).status)) throw new Error('Esta OS está encerrada.');
       if (typeof text !== 'string' || !text.trim() || text.length > 280) throw new Error('Informe uma pergunta de até 280 caracteres.');
     }
-    return client.questions(row.tracking_token, text);
+    const questions = await client.questions(row.tracking_token, text);
+    const latest = questions.at(-1);
+    if (!latest?.answer && typeof latest?.id === 'string' && /^[a-f0-9]{32}$/.test(latest.id)
+        && Number.isFinite(Date.parse(latest.askedAt))) {
+      whatsapp.enqueueQuestionNotice(id, row.tracking_token, row.origin, latest);
+    }
+    return questions;
   }
 
   async function refreshBudget(id) {
