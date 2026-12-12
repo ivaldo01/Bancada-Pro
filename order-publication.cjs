@@ -260,15 +260,16 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     return details(id);
   }
 
-  async function processPending(now = Date.now()) {
+  async function processPending(now = Date.now(), { revocationsOnly = false } = {}) {
     if (!client || running.size) return false;
     const row = database.prepare(`
       SELECT pending.* FROM order_portal_pending AS pending
       LEFT JOIN order_portal_publication AS published ON published.order_id = pending.order_id
       WHERE pending.origin = ? AND pending.failure IS NULL AND pending.next_attempt_at <= ?
+        AND (? = 0 OR pending.payload IS NULL)
         AND coalesce(published.busy_until, 0) <= ?
       ORDER BY pending.next_attempt_at, pending.order_id LIMIT 1
-    `).get(client.origin, now, Date.now());
+    `).get(client.origin, now, revocationsOnly ? 1 : 0, Date.now());
     if (!row) return false;
 
     running.add(row.order_id);

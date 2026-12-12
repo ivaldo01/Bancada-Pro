@@ -9,12 +9,14 @@ const { maxPublicPhotoBytes } = require('./portal/photo-policy.cjs');
 const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
+const { createStationLicense } = require('./station-license.cjs');
 const { localBackups } = require('./local-backup.cjs');
 
 let database;
 let whatsappTimer;
 let budgetTimer;
 let backupTimer;
+let licenseTimer;
 
 function compressPublicPhoto(bytes) {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
@@ -156,6 +158,24 @@ app.whenReady().then(async () => {
     return { value: true };
   });
 
+  const license = createStationLicense(join(app.getPath('userData'), 'licenca.json'), app.getVersion());
+  function refreshLicense() {
+    return net.online ? license.refresh() : license.status();
+  }
+  ipcMain.handle('desk:licenseStatus', () => ({ value: license.status() }));
+  ipcMain.handle('desk:refreshLicense', async () => ({ value: await refreshLicense() }));
+  if (license.status().state !== 'optional') {
+    let nextLicenseCheck = 0;
+    const checkLicense = async () => {
+      if (!net.online || Date.now() < nextLicenseCheck) return;
+      nextLicenseCheck = Date.now() + 60_000;
+      const state = (await refreshLicense()).state;
+      if (['active', 'denied'].includes(state)) nextLicenseCheck = Date.now() + 15 * 60 * 1000;
+    };
+    licenseTimer = setInterval(checkLicense, 60_000);
+    void checkLicense();
+  }
+
   const hub = integrationsPaused ? null : portalClient();
   const publication = desk && createOrderPublication(database, desk.getOrder, hub, compressPublicPhoto);
   if (publication && hub) {
@@ -164,7 +184,7 @@ app.whenReady().then(async () => {
       if (polling || !net.online) return;
       polling = true;
       try {
-        await publication.processPending();
+        await publication.processPending(Date.now(), { revocationsOnly: !license.status().allowed });
         await publication.pollBudget();
       } catch {
         if (budgetTimer) console.error('Falha ao consultar a aprovação de orçamento.');
@@ -178,6 +198,9 @@ app.whenReady().then(async () => {
   for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'requestChange'], ['refreshBudget', 'refreshBudget']]) {
     ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
+      if (method === 'requestChange' && args[1] !== null && !license.status().allowed) {
+        return { error: 'Valide a licença em Configurações para publicar no portal.' };
+      }
       try {
         return { value: await publication[method](...args) };
       } catch (error) {
@@ -201,7 +224,7 @@ app.whenReady().then(async () => {
   const readReceipts = integrationsPaused ? null : receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({
     value: {
-      configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
+      configured: Boolean(desk && sender && license.status().allowed), receiptsConfigured: Boolean(desk && readReceipts),
       portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
       publicUpdatesConfigured: Boolean(desk && sender?.updateOrigin),
       receiptConfigured: Boolean(desk && sender?.receiptConfigured),
@@ -219,12 +242,12 @@ app.whenReady().then(async () => {
       processing = true;
       try {
         const operations = [];
-        if (sender?.reminderSchedule.length && Date.now() >= nextPickupCheck) {
+        if (license.status().allowed && sender?.reminderSchedule.length && Date.now() >= nextPickupCheck) {
           const now = Date.now();
           nextPickupCheck = now + 60_000;
           operations.push(Promise.resolve().then(() => queue.schedulePickupReminders(sender.reminderSchedule, now)));
         }
-        if (sender) operations.push(queue.deliverOne(sender));
+        if (sender && license.status().allowed) operations.push(queue.deliverOne(sender));
         if (readReceipts) operations.push(queue.synchronizeReceipts(readReceipts));
         const results = await Promise.allSettled(operations);
         if (whatsappTimer && results.some(result => result.status === 'rejected')) {
@@ -295,6 +318,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('will-quit', () => {
+  clearInterval(licenseTimer);
   clearInterval(backupTimer);
   clearInterval(whatsappTimer);
   clearInterval(budgetTimer);
