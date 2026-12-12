@@ -21,7 +21,12 @@ test('valida no hub, usa autorização assinada offline e bloqueia após recusa 
     BANCADA_LICENSE_SIGNING_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }),
     BANCADA_LATEST_VERSION: '0.10.0',
   };
-  const handler = createLicenseHandler(serverEnv, () => now);
+  const contacts = [];
+  let telemetryAvailable = true;
+  const handler = createLicenseHandler(serverEnv, () => now, async contact => {
+    if (!telemetryAvailable) throw new Error('Redis de teste indisponível');
+    contacts.push(contact);
+  });
   const server = createServer(handler);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -48,6 +53,7 @@ test('valida no hub, usa autorização assinada offline e bloqueia após recusa 
   assert.equal(activated.state, 'active');
   assert.equal(activated.validUntil, now + leaseDuration);
   assert.equal(activated.latestVersion, '0.10.0');
+  assert.deepEqual(contacts, [{ station, version: '0.9.0', lastSeen: now }]);
   const saved = readFileSync(cache, 'utf8');
   assert.ok(!saved.includes(key));
 
@@ -72,4 +78,10 @@ test('valida no hub, usa autorização assinada offline e bloqueia após recusa 
   assert.equal((await license.refresh()).state, 'denied');
   assert.equal(open().status().state, 'denied');
   assert.equal(open().status().allowed, false);
+  assert.equal(contacts.length, 1);
+  telemetryAvailable = false;
+  registry[digest].active = true;
+  serverEnv.BANCADA_LICENSE_REGISTRY = JSON.stringify(registry);
+  assert.equal((await license.refresh()).state, 'active');
+  assert.equal(contacts.length, 1);
 });

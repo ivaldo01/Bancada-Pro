@@ -1,12 +1,11 @@
 const { createHash, createPrivateKey, sign } = require('node:crypto');
+const { stationShape, versionShape, telemetryRecorder } = require('./station-telemetry.cjs');
 const { rawBody, reply } = require('./http.cjs');
 
 const leaseDuration = 72 * 60 * 60 * 1000;
-const stationShape = /^[A-Za-z0-9_-]{12,80}$/;
 const credentialShape = /^[A-Za-z0-9_-]{32,160}$/;
-const versionShape = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 
-function createLicenseHandler(env, clock = Date.now) {
+function createLicenseHandler(env, clock = Date.now, recordTelemetry = telemetryRecorder(env)) {
   return async (request, response) => {
     if (request.method !== 'POST') return reply(response, 405, { error: 'method_not_allowed' });
     const credential = /^Bearer ([A-Za-z0-9_-]{32,160})$/.exec(request.headers.authorization ?? '')?.[1];
@@ -41,7 +40,15 @@ function createLicenseHandler(env, clock = Date.now) {
         latestVersion: versionShape.test(env.BANCADA_LATEST_VERSION ?? '') ? env.BANCADA_LATEST_VERSION : null,
       };
       const payload = Buffer.from(JSON.stringify(lease));
-      return reply(response, 200, { payload: payload.toString('base64url'), signature: sign(null, payload, key).toString('base64url') });
+      const signature = sign(null, payload, key).toString('base64url');
+      if (recordTelemetry) {
+        try {
+          await recordTelemetry({ station: input.station, version: input.version, lastSeen: now });
+        } catch {
+          console.warn('Não foi possível registrar o contato da estação.');
+        }
+      }
+      return reply(response, 200, { payload: payload.toString('base64url'), signature });
     } catch {
       return reply(response, 503, { error: 'temporarily_unavailable' });
     }

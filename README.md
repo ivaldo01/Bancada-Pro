@@ -147,3 +147,9 @@ O licenciamento é opcional na configuração atual. Com `BANCADA_LICENSE_REQUIR
 - No desktop, configure `BANCADA_LICENSE_STATION` com o identificador da entrada, `BANCADA_LICENSE_KEY` com uma chave aleatória exclusiva da estação e `BANCADA_LICENSE_PUBLIC_KEY` com a chave pública correspondente em PEM. Defina `BANCADA_LICENSE_URL` se o licenciamento usar um endereço HTTPS diferente de `BANCADA_PORTAL_URL`. As chaves de licença devem ter ao menos 32 caracteres no formato Base64URL.
 
 A validação envia o identificador da estação e a versão instalada ao hub. A chave de assinatura privada fica no hub.
+
+### Telemetria das estações
+
+O hub pode guardar a versão instalada e o horário UTC da última validação bem-sucedida de cada estação. O registro é atualizado por estação e expira após 30 dias sem novo contato. A autorização offline continua disponível mesmo quando o armazenamento da telemetria falha.
+
+Para habilitar, configure `UPSTASH_REDIS_TELEMETRY_WRITE_TOKEN` no hub. Use `UPSTASH_REDIS_TELEMETRY_URL` para um Redis dedicado ou a URL padrão `UPSTASH_REDIS_REST_URL`. Para consultar, configure a mesma URL e `UPSTASH_REDIS_TELEMETRY_READ_TOKEN` em um terminal administrativo. Execute `node scripts/station-telemetry.cjs estacao-teste-01` com até 50 identificadores do cadastro de licenças. A consulta mostra a versão e o último contato ou indica quando a estação está sem registro.
