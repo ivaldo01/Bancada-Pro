@@ -78,9 +78,54 @@ function render() {
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
       ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
-    ${active.id === 'configuracoes' && window.bancada ? '<div id="local-backup"></div>' : ''}
+    ${active.id === 'configuracoes' && window.bancada ? '<div id="station-license"></div><div id="local-backup"></div>' : ''}
   `;
-  if (active.id === 'configuracoes' && window.bancada) void renderLocalBackup(current);
+  if (active.id === 'configuracoes' && window.bancada) {
+    void renderLocalBackup(current);
+    void renderStationLicense(current);
+  }
+}
+
+async function renderStationLicense(current) {
+  const target = content.querySelector('#station-license');
+  const labels = {
+    optional: 'Licenciamento desativado nesta estação.',
+    unconfigured: 'Configuração da licença incompleta.',
+    pending: 'Aguardando a primeira validação pelo hub.',
+    active: 'Licença validada pelo hub.',
+    offline: 'Usando autorização local da licença.',
+    expired: 'Autorização local vencida.',
+    denied: 'Licença recusada pelo hub.',
+  };
+
+  function paint(license) {
+    if (!current()) return;
+    target.innerHTML = `<section class="card desk-card"><h2>Licença da estação</h2>
+      <p role="status">${labels[license.state]}
+        ${license.validUntil ? `Autorização local até ${dateTime.format(new Date(license.validUntil))}.` : ''}
+      </p>
+      <p>Versão instalada ${escapeHtml(license.version)}.${license.latestVersion ? ` Versão ${escapeHtml(license.latestVersion)} disponível.` : ''}</p>
+      ${license.allowed ? '' : '<p>O atendimento local e a revogação de links continuam disponíveis. Valide a licença para publicar ou enviar avisos automáticos.</p>'}
+      ${license.state === 'optional' ? '' : '<button class="primary-button" type="button" data-check-license>Verificar licença</button>'}
+    </section>`;
+    const button = target.querySelector('[data-check-license]');
+    button?.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        paint(await deskCall('refreshLicense'));
+      } catch (error) {
+        if (current()) target.querySelector('[role="status"]').textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  try {
+    paint(await deskCall('licenseStatus'));
+  } catch (error) {
+    if (current()) target.textContent = error.message;
+  }
 }
 
 async function renderLocalBackup(current) {

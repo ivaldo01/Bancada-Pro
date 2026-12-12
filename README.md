@@ -138,3 +138,12 @@ Para recuperar os dados, escolha **Restaurar backup**, selecione uma cópia cria
 Ao publicar, atualizar ou revogar o link de uma OS, a bancada grava a operação no SQLite. O aplicativo tenta enviá-la quando está online e repete falhas temporárias com espera progressiva, inclusive após reiniciar. O link e a última confirmação exibidos só mudam quando o hub confirma a operação. Use **Atualizar situação** na seção de publicação da OS para consultar o andamento.
 
 A publicação usa a versão dos dados selecionados no momento do envio para a fila. Se a OS mudar depois disso, publique a nova versão. Uma revogação pendente pode deixar o link antigo acessível até a confirmação do hub. Se o portal rejeitar a operação, o motivo aparece na OS. Corrija a causa e solicite o envio novamente. Após restaurar um backup local, a equipe deve conferir os links publicados e solicitar novamente as operações necessárias.
+
+### Licença da estação e aviso de versão
+
+O licenciamento é opcional na configuração atual. Com `BANCADA_LICENSE_REQUIRED=1`, a bancada exige uma autorização válida para publicar no portal e enviar WhatsApp automático. Cadastros, OS, estoque, caixa, backups e revogação de links continuam disponíveis. A autorização é assinada pelo hub e funciona offline por até 72 horas, limitada ao vencimento da licença. Uma recusa do hub invalida a cópia local. Em **Configurações → Licença da estação**, a equipe pode conferir a situação e pedir uma nova validação.
+
+- No hub, configure `BANCADA_LICENSE_SIGNING_KEY` com uma chave privada Ed25519 em PEM e `BANCADA_LICENSE_REGISTRY` com um JSON indexado pelo SHA-256 hexadecimal da chave de cada estação. Cada entrada contém `station`, `active` e `expiresAt` em ISO 8601. Configure `BANCADA_LATEST_VERSION`, como `1.0.0`, para anunciar uma atualização.
+- No desktop, configure `BANCADA_LICENSE_STATION` com o identificador da entrada, `BANCADA_LICENSE_KEY` com uma chave aleatória exclusiva da estação e `BANCADA_LICENSE_PUBLIC_KEY` com a chave pública correspondente em PEM. Defina `BANCADA_LICENSE_URL` se o licenciamento usar um endereço HTTPS diferente de `BANCADA_PORTAL_URL`. As chaves de licença devem ter ao menos 32 caracteres no formato Base64URL.
+
+A validação envia o identificador da estação e a versão instalada ao hub. A chave de assinatura privada fica no hub.
