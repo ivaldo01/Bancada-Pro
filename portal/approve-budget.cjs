@@ -1,6 +1,6 @@
 const { rawBody, reply } = require('./http.cjs');
 const { tokenKey } = require('./public-order.cjs');
-const { projectBudget, validRevision } = require('./budget.cjs');
+const { projectBudget, validRevision, validAccepted } = require('./budget.cjs');
 const { publicationStorage } = require('./publish.cjs');
 
 function createBudgetApprovalHandler(env = process.env, storage = publicationStorage(env)) {
@@ -21,8 +21,11 @@ function createBudgetApprovalHandler(env = process.env, storage = publicationSto
     if (!key) return reply(response, 404, { error: 'not_found' });
     if (!validRevision(data?.revision)) return reply(response, 400, { error: 'invalid_revision' });
 
+    const accepted = data.accepted === undefined ? [] : data.accepted;
+    if (!validAccepted(accepted)) return reply(response, 400, { error: 'invalid_addons' });
+
     try {
-      const result = await storage.approve(key, data.revision, new Date().toISOString());
+      const result = await storage.approve(key, data.revision, new Date().toISOString(), accepted);
       if (result === 'not_found') return reply(response, 404, { error: 'not_found' });
       if (result === 'changed') return reply(response, 409, { error: 'budget_changed' });
       const budget = projectBudget(result);

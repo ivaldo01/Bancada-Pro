@@ -3,14 +3,14 @@ const { budgetItems, projectBudget } = require('./portal/budget.cjs');
 
 function orderBudget(database) {
   const select = database.prepare(`
-    SELECT revision, items, approved_at
+    SELECT revision, items, approved_at, accepted_addons
     FROM order_budgets WHERE order_id = ?
     ORDER BY approved_at IS NOT NULL DESC, id DESC LIMIT 1
   `);
 
   function get(id) {
     const row = select.get(id);
-    return row ? projectBudget({ revision: row.revision, items: JSON.parse(row.items), approvedAt: row.approved_at }) : null;
+    return row ? projectBudget({ revision: row.revision, items: JSON.parse(row.items), approvedAt: row.approved_at, accepted: row.accepted_addons ? JSON.parse(row.accepted_addons) : [] }) : null;
   }
 
   function save(id, data) {
@@ -39,8 +39,8 @@ function orderBudget(database) {
     if (!saved || saved.items !== JSON.stringify(budget.items)) {
       throw new Error('A versão aprovada não corresponde ao orçamento registrado nesta estação.');
     }
-    const result = database.prepare('UPDATE order_budgets SET approved_at = ? WHERE order_id = ? AND revision = ? AND approved_at IS NULL')
-      .run(budget.approvedAt, id, budget.revision);
+    const result = database.prepare('UPDATE order_budgets SET approved_at = ?, accepted_addons = ? WHERE order_id = ? AND revision = ? AND approved_at IS NULL')
+      .run(budget.approvedAt, budget.accepted ? JSON.stringify(budget.accepted) : null, id, budget.revision);
     return result.changes ? budget : null;
   }
 

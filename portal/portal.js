@@ -14,6 +14,7 @@ function updateControls() {
   for (const id of ['retry', 'refresh', 'approve-budget', 'question-answer', 'send-answer']) {
     elements[id].disabled = busy;
   }
+  for (const choice of elements['budget-choices'].querySelectorAll('input')) choice.disabled = busy;
 }
 
 function showQuestion(question, closed) {
@@ -59,34 +60,66 @@ function showBudget(budget, example, orderStatus) {
   displayedBudget = budget;
   elements['budget-section'].hidden = !budget;
   if (!budget) return;
-  elements['budget-items'].replaceChildren(...budget.items.map(row => {
+  const closed = orderStatus === 'Cancelada' || orderStatus === 'Entregue';
+  const accepted = new Set(budget.accepted ?? []);
+  const rows = budget.items.flatMap((row, index) => {
+    if (row.optional && !accepted.has(index + 1)) return [];
     const item = document.createElement('li');
     const label = document.createElement('span');
-    label.textContent = `${row.quantity} × ${row.description} · ${row.kind}`;
+    label.textContent = `${row.quantity} × ${row.description} · ${row.optional ? 'Adicional aceito' : row.kind}`;
     const value = document.createElement('strong');
     value.textContent = money.format(row.quantity * row.unitCents / 100);
     item.append(label, value);
-    return item;
-  }));
-  elements['budget-total'].textContent = money.format(budget.totalCents / 100);
-  const closed = orderStatus === 'Cancelada' || orderStatus === 'Entregue';
+    return [item];
+  });
+  elements['budget-items'].replaceChildren(...rows);
+  const choices = !budget.approvedAt && !example && !closed ? budget.items.flatMap((row, index) => {
+    if (!row.optional) return [];
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = String(index + 1);
+    input.disabled = loadingOrder || submitting;
+    const text = document.createElement('span');
+    text.textContent = `${row.quantity} × ${row.description} (+ ${money.format(row.quantity * row.unitCents / 100)})`;
+    label.append(input, text);
+    return [label];
+  }) : [];
+  elements['budget-choices'].replaceChildren(...choices);
+  elements['budget-addons'].hidden = choices.length === 0;
+  updateBudgetTotal();
   elements['approve-budget'].hidden = Boolean(budget.approvedAt || example || closed);
   elements['budget-message'].textContent = budget.approvedAt
     ? `Aprovado em ${dateTime.format(new Date(budget.approvedAt))}.`
     : example ? 'A aprovação está disponível nas ordens publicadas.' : '';
 }
 
+function selectedAddons() {
+  return [...elements['budget-choices'].querySelectorAll('input:checked')].map(input => Number(input.value));
+}
+
+function updateBudgetTotal() {
+  const total = selectedAddons().reduce((sum, index) => {
+    const { quantity, unitCents } = displayedBudget.items[index - 1];
+    return sum + quantity * unitCents;
+  }, displayedBudget.totalCents);
+  elements['budget-total'].textContent = money.format(total / 100);
+}
+
+elements['budget-choices'].addEventListener('change', updateBudgetTotal);
+
 async function approveBudget() {
   const budget = displayedBudget;
   if (!budget || budget.approvedAt || submitting || loadingOrder || !orderToken) return;
-  if (!window.confirm(`Aprovar o orçamento de ${money.format(budget.totalCents / 100)}?`)) return;
+  const accepted = selectedAddons();
+  if (!window.confirm(`Aprovar o orçamento de ${elements['budget-total'].textContent}?`)) return;
   submitting = true;
   updateControls();
   try {
     const response = await fetch('/api/approve-budget', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: orderToken, revision: budget.revision }),
+      body: JSON.stringify({ token: orderToken, revision: budget.revision, accepted }),
       signal: AbortSignal.timeout(8000),
     });
     if (response.status === 409 || response.status === 404) {

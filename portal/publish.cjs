@@ -36,9 +36,21 @@ const approveCurrentBudget = readCurrent + `
   if not current or revoked or current.published ~= true then return 'not_found' end
   if type(current.expiresAt) == 'string' and current.expiresAt <= ARGV[2] then return 'not_found' end
   if type(budget) ~= 'table' or budget.revision ~= ARGV[1] then return 'changed' end
-  if approved then return cjson.encode(budget) end
+  local selected = cjson.decode(ARGV[3])
+  for _, index in ipairs(selected) do
+    if not budget.items[index] or budget.items[index].optional ~= true then return 'changed' end
+  end
+  if approved then
+    local previous = budget.accepted or {}
+    if #previous ~= #selected then return 'changed' end
+    for index, item in ipairs(previous) do
+      if item ~= selected[index] then return 'changed' end
+    end
+    return cjson.encode(budget)
+  end
   if current.status == 'Cancelada' or current.status == 'Entregue' then return 'changed' end
   budget.approvedAt = ARGV[2]
+  if #selected > 0 then budget.accepted = selected end
   redis.call('SET', KEYS[1], cjson.encode(current))
   return cjson.encode(budget)
 `;
@@ -55,8 +67,8 @@ function publicationStorage(env) {
       const value = await command(['GET', key]);
       return value && value !== 'revoked' ? JSON.parse(value).budget ?? null : null;
     },
-    approve: async (key, revision, now) => {
-      const value = await command(['EVAL', approveCurrentBudget, 1, key, revision, now]);
+    approve: async (key, revision, now, accepted = []) => {
+      const value = await command(['EVAL', approveCurrentBudget, 1, key, revision, now, JSON.stringify(accepted)]);
       return value === 'not_found' || value === 'changed' ? value : JSON.parse(value);
     },
   };

@@ -15,9 +15,9 @@ function budgetItems(input) {
     if (!description || description.length > 160 || !budgetKinds.has(kind)
         || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999
         || !Number.isSafeInteger(unitCents) || unitCents < 0 || unitCents > maxUnitCents) return null;
-    items.push({ description, kind, quantity, unitCents });
+    items.push({ description, kind, quantity, unitCents, ...(row.optional === true ? { optional: true } : {}) });
   }
-  if (!items.some(item => item.unitCents > 0)) return null;
+  if (!items.some(item => !item.optional && item.unitCents > 0)) return null;
   return items;
 }
 
@@ -27,7 +27,18 @@ function projectBudget(input) {
   if (!items) return null;
   const approvedAt = typeof input.approvedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.approvedAt)
     && Number.isFinite(Date.parse(input.approvedAt)) ? input.approvedAt : null;
-  return { revision: input.revision, items, totalCents: items.reduce((total, row) => total + row.quantity * row.unitCents, 0), approvedAt };
+  const accepted = input.accepted ?? [];
+  if (!validAccepted(accepted) || accepted.some(index => !items[index - 1]?.optional)
+      || (!approvedAt && accepted.length)) return null;
+  const chosen = new Set(accepted);
+  const totalCents = items.reduce((total, row, index) =>
+    total + (!row.optional || chosen.has(index + 1) ? row.quantity * row.unitCents : 0), 0);
+  return { revision: input.revision, items, totalCents, approvedAt, ...(accepted.length ? { accepted } : {}) };
 }
 
-module.exports = { budgetItems, maxBudgetItems, projectBudget, validRevision };
+function validAccepted(value) {
+  return Array.isArray(value) && value.length <= maxBudgetItems && value.every((index, position) =>
+    Number.isInteger(index) && index >= 1 && index <= maxBudgetItems && (!position || index > value[position - 1]));
+}
+
+module.exports = { budgetItems, maxBudgetItems, projectBudget, validRevision, validAccepted };

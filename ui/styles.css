@@ -388,7 +388,7 @@ form label.consent-choice { display: flex; align-items: center; }
 
 [data-budget-content] { margin-top: 10px; }
 [data-budget-lines] { display: grid; gap: 8px; }
-.budget-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(83px, .5fr) 64px minmax(92px, .6fr) auto; gap: 8px; align-items: end; padding-bottom: 8px; }
+.budget-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(83px, .5fr) 64px minmax(92px, .6fr) auto auto; gap: 8px; align-items: end; padding-bottom: 8px; }
 .budget-line button { min-height: 38px; }
 [data-budget-form] .publication-actions { margin-top: 8px; }
 [data-budget-form] .primary-button { margin-top: 0; }
