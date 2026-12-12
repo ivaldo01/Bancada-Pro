@@ -86,3 +86,8 @@ footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var
 #question-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #question-form[hidden] { display: none; }
 #question-answer { min-height: 44px; padding: 6px 10px; border: 1px solid #b4c5d9; border-radius: 8px; font: inherit; }
+
+#budget-addons { margin: 12px 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+#budget-addons legend { padding: 0 5px; font-size: 13px; font-weight: 700; }
+#budget-choices { display: grid; gap: 8px; }
+#budget-choices label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }

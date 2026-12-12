@@ -8,7 +8,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 23;
+const schemaVersion = 24;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -108,6 +108,9 @@ function migrateServiceDesk(database) {
   `);
   if (!database.prepare('PRAGMA table_info(order_portal_publication)').all().some(column => column.name === 'budget_check_after')) {
     database.exec('ALTER TABLE order_portal_publication ADD COLUMN budget_check_after INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!database.prepare('PRAGMA table_info(order_budgets)').all().some(column => column.name === 'accepted_addons')) {
+    database.exec('ALTER TABLE order_budgets ADD COLUMN accepted_addons TEXT');
   }
   migrateWhatsApp(database);
   migrateInventory(database);

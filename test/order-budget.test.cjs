@@ -25,10 +25,15 @@ test('aprova a revisão exibida, preserva o valor e registra a decisão após re
       return budget;
     },
     readBudget: async key => stored.get(key)?.budget,
-    approve: async (key, revision, now) => {
+    approve: async (key, revision, now, accepted) => {
       const order = stored.get(key);
       if (!order?.published || order.revoked) return 'not_found';
       if (order.budget?.revision !== revision) return 'changed';
+      if (accepted.some(index => !order.budget.items[index - 1]?.optional)) return 'changed';
+      if (order.budget.approvedAt && JSON.stringify(order.budget.accepted ?? []) !== JSON.stringify(accepted)) {
+        return 'changed';
+      }
+      order.budget.accepted = accepted;
       order.budget.approvedAt ??= now;
       return order.budget;
     },
@@ -61,20 +66,29 @@ test('aprova a revisão exibida, preserva o valor e registra a decisão após re
   const publication = createOrderPublication(database, desk.getOrder, client);
   const link = (await publication.change(id, { photoIds: [] })).url;
   const token = new URL(link).pathname.split('/').pop();
-  const current = desk.saveBudget(id, [...parts, ...labor]);
+  const addons = [
+    { description: 'Película', kind: 'Peça', quantity: 1, unitCents: 3500, optional: true },
+    { description: 'Limpeza interna', kind: 'Mão de obra', quantity: 1, unitCents: 3000, optional: true },
+  ];
+  assert.throws(() => desk.saveBudget(id, addons), /Confira/);
+  const current = desk.saveBudget(id, [...parts, ...labor, ...addons]);
   assert.equal(current.totalCents, 40100);
   await publication.change(id, { photoIds: [] });
 
-  const approveRevision = revision => fetch(base + '/api/approve-budget', {
+  const approveRevision = (revision, accepted = [3]) => fetch(base + '/api/approve-budget', {
     method: 'POST',
-    body: JSON.stringify({ token, revision, totalCents: 1 }),
+    body: JSON.stringify({ token, revision, totalCents: 1, accepted }),
     headers: { 'Content-Type': 'application/json' },
   });
 
   assert.equal((await approveRevision(previous.revision)).status, 409);
+  assert.equal((await approveRevision(current.revision, [3, 3])).status, 400);
+  assert.equal((await approveRevision(current.revision, [2])).status, 409);
   const first = (await (await approveRevision(current.revision)).json()).budget;
   assert.ok(first.approvedAt);
-  assert.equal(first.totalCents, 40100);
+  assert.equal(first.totalCents, 43600);
+  assert.deepEqual(first.accepted, [3]);
+  assert.equal((await approveRevision(current.revision, [4])).status, 409);
   const repeated = (await (await approveRevision(current.revision)).json()).budget;
   assert.equal(first.approvedAt, repeated.approvedAt);
 
@@ -84,5 +98,7 @@ test('aprova a revisão exibida, preserva o valor e registra a decisão após re
   assert.equal((await approveRevision(current.revision)).status, 404);
   assert.equal(desk.getOrder(id).budget.revision, current.revision);
   assert.equal(desk.getOrder(id).budget.approvedAt, first.approvedAt);
+  assert.deepEqual(desk.getOrder(id).budget.accepted, [3]);
+  assert.equal(desk.getOrder(id).budget.totalCents, 43600);
   assert.throws(() => desk.saveBudget(id, labor), /orçamento aprovado/);
 });

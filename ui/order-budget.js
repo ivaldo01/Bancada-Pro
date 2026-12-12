@@ -9,6 +9,7 @@ function budgetLine(item = {}) {
     <label>Qtd.<input name="quantity" type="number" min="1" max="999" required value="${item.quantity ?? 1}"></label>
     <label>Valor unitário (R$)<input name="price" inputmode="decimal" placeholder="0,00" required
       value="${item.unitCents === undefined ? '' : (item.unitCents / 100).toFixed(2).replace('.', ',')}"></label>
+    <label class="consent-choice"><input type="checkbox" name="optional"${item.optional ? ' checked' : ''}> Adicional opcional</label>
     <button class="publication-revoke" type="button" data-remove-item aria-label="Remover item">Remover</button>
   </div>`;
 }
@@ -23,14 +24,15 @@ function budgetSection(budget) {
 function budgetEditor(budget) {
   if (budget?.approvedAt) return `
     <p class="budget-approved">Aprovado pelo link em ${dateTime.format(new Date(budget.approvedAt))}.</p>
-    <ul class="budget-approved-items">${budget.items.map(item =>
-      `<li>${item.quantity} × ${escapeHtml(item.description)} · ${budgetCurrency.format(item.quantity * item.unitCents / 100)}</li>`).join('')}</ul>
+    <ul class="budget-approved-items">${budget.items.map((item, index) =>
+      `<li>${item.quantity} × ${escapeHtml(item.description)} · ${budgetCurrency.format(item.quantity * item.unitCents / 100)}
+        ${item.optional ? (budget.accepted?.includes(index + 1) ? '· Adicional aceito' : '· Adicional não escolhido') : ''}</li>`).join('')}</ul>
     <p><strong>Total: ${budgetCurrency.format(budget.totalCents / 100)}</strong></p>
   `;
 
   return `<form data-budget-form>
     <div data-budget-lines>${budget ? budget.items.map(budgetLine).join('') : budgetLine()}</div>
-    <p><strong>Total: <span data-budget-total>${budgetCurrency.format((budget?.totalCents ?? 0) / 100)}</span></strong></p>
+    <p><strong>Total do serviço sem adicionais <span data-budget-total>${budgetCurrency.format((budget?.totalCents ?? 0) / 100)}</span></strong></p>
     <div class="publication-actions">
       <button class="primary-button" type="button" data-add-item>Adicionar item</button>
       <button class="primary-button" type="submit">Salvar orçamento</button>
@@ -48,6 +50,7 @@ function readBudgetRows(lines) {
       description: input('description'),
       kind: input('kind'),
       quantity: Number(input('quantity')),
+      ...(row.querySelector('[name=optional]').checked ? { optional: true } : {}),
       unitCents: amount ? Number(amount[1]) * 100 + Number((amount[2] ?? '').padEnd(2, '0')) : null,
     };
   });
@@ -67,7 +70,7 @@ function bindBudget(container, id, current) {
     let busy = false;
 
     function refreshTotal() {
-      const sum = readBudgetRows(lines).reduce((value, item) => value + (item.unitCents ?? 0) * item.quantity, 0);
+      const sum = readBudgetRows(lines).filter(item => !item.optional).reduce((value, item) => value + (item.unitCents ?? 0) * item.quantity, 0);
       total.textContent = budgetCurrency.format(sum / 100);
       add.disabled = busy || lines.children.length >= 30;
       for (const button of lines.querySelectorAll('[data-remove-item]')) button.disabled = busy || lines.children.length <= 1;
