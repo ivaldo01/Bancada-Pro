@@ -55,6 +55,24 @@ function portalClient(env = process.env, request = fetch) {
       if (result.published !== Boolean(snapshot)) throw retryablePortalError('O hub não confirmou a alteração.');
       return result;
     },
+    async questions(token, text) {
+      const response = await request(new URL('/api/order-question', origin), {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
+        headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, action: text === undefined ? 'read' : 'ask', text }),
+      });
+      const result = await response.json();
+      const messages = {
+        pending: 'Aguarde a resposta à pergunta anterior.',
+        closed: 'Esta publicação está encerrada.',
+        not_found: 'O link da OS não está ativo.',
+        limit: 'Este link atingiu o limite de dez perguntas.',
+      };
+      if (!response.ok || !Array.isArray(result.questions)) {
+        throw new Error(messages[result.error] ?? 'Não foi possível consultar ou publicar a pergunta.');
+      }
+      return result.questions;
+    },
     async fetchBudget(token) {
       return (await call('POST', token)).budget;
     },
@@ -292,6 +310,19 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     return true;
   }
 
+  async function questions(id, text) {
+    const row = saved(id);
+    if (!client || row.origin !== client.origin || !row.published_at) {
+      throw new Error('Publique a OS no portal para usar as perguntas.');
+    }
+    if (text !== undefined) {
+      if (pendingByOrder.get(id)?.payload === null) throw new Error('A revogação do link está pendente.');
+      if (['Entregue', 'Cancelada'].includes(getOrder(id).status)) throw new Error('Esta OS está encerrada.');
+      if (typeof text !== 'string' || !text.trim() || text.length > 280) throw new Error('Informe uma pergunta de até 280 caracteres.');
+    }
+    return client.questions(row.tracking_token, text);
+  }
+
   async function refreshBudget(id) {
     const row = saved(id);
     if (!client || row.origin !== client.origin || !row.published_at) {
@@ -321,7 +352,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto) {
     return true;
   }
 
-  return { details, change, requestChange, processPending, refreshBudget, pollBudget };
+  return { details, change, requestChange, processPending, refreshBudget, pollBudget, questions };
 }
 
 module.exports = { createOrderPublication, portalClient };

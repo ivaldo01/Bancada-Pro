@@ -19,10 +19,9 @@ const publishUnlessRevoked = readCurrent + `
   if approved then
     if type(next.budget) ~= 'table' or next.budget.revision ~= budget.revision then return 2 end
     next.budget = budget
-    redis.call('SET', KEYS[1], cjson.encode(next))
-  else
-    redis.call('SET', KEYS[1], ARGV[1])
   end
+  if current and current.questions then next.questions = current.questions end
+  redis.call('SET', KEYS[1], cjson.encode(next))
   return 1
 `;
 
@@ -110,4 +109,4 @@ function createPublicationHandler(env = process.env, storage = publicationStorag
   };
 }
 
-module.exports = { createPublicationHandler, publicationStorage };
+module.exports = { createPublicationHandler, publicationStorage, readCurrent };

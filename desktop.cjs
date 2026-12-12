@@ -196,10 +196,13 @@ app.whenReady().then(async () => {
     budgetTimer = setInterval(checkBudget, 5_000);
     void checkBudget();
   }
-  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'requestChange'], ['refreshBudget', 'refreshBudget']]) {
+  for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'requestChange'], ['refreshBudget', 'refreshBudget'], ['orderQuestions', 'questions']]) {
     ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
-      if (method === 'requestChange' && args[1] !== null && !license.status().allowed) {
+      if (!license.status().allowed && (
+        (method === 'requestChange' && args[1] !== null)
+        || (method === 'questions' && args[1] !== undefined)
+      )) {
         return { error: 'Valide a licença em Configurações para publicar no portal.' };
       }
       try {

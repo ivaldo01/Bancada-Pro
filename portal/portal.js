@@ -5,6 +5,45 @@ const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 let displayedBudget;
 const orderToken = /^\/os\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1];
 
+let displayedQuestion;
+
+function showQuestion(question, closed) {
+  displayedQuestion = question;
+  elements['question-section'].hidden = !question;
+  if (!question) return;
+  elements['question-text'].textContent = question.text;
+  elements['question-answer'].value = '';
+  elements['question-form'].hidden = question.answered || closed;
+  elements['question-message'].textContent = question.answered ? 'Resposta recebida pela assistência.'
+    : closed ? 'O atendimento foi encerrado.' : '';
+}
+
+elements['question-form'].addEventListener('submit', async event => {
+  event.preventDefault();
+  const question = displayedQuestion;
+  const button = elements['send-answer'];
+  if (!question || question.answered || button.disabled || !orderToken) return;
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/order-question', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ action: 'respond', token: orderToken, id: question.id, answer: elements['question-answer'].value }),
+    });
+    if (displayedQuestion?.id !== question.id) return;
+    if (response.status === 404 || response.status === 409) {
+      await loadOrder(true);
+      return;
+    }
+    if (!response.ok || !(await response.json()).answered) throw new Error();
+    showQuestion({ ...question, answered: true }, false);
+  } catch {
+    elements['question-message'].textContent = 'Não foi possível confirmar a resposta. Tente novamente.';
+  } finally {
+    button.disabled = false;
+  }
+});
+
 function showBudget(budget, example, orderStatus) {
   displayedBudget = budget;
   elements['budget-section'].hidden = !budget;
@@ -106,6 +145,7 @@ function showOrder(order, example) {
     image.loading = 'lazy';
     return image;
   }));
+  showQuestion(example ? null : order.question, ['Entregue', 'Cancelada'].includes(order.status));
   showBudget(order.budget, example, order.status);
   elements.notice.hidden = true;
   elements.order.hidden = false;
