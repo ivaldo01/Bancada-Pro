@@ -9,10 +9,12 @@ const { maxPublicPhotoBytes } = require('./portal/photo-policy.cjs');
 const { createServiceDesk } = require('./service-desk.cjs');
 const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
+const { localBackups } = require('./local-backup.cjs');
 
 let database;
 let whatsappTimer;
 let budgetTimer;
+let backupTimer;
 
 function compressPublicPhoto(bytes) {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
@@ -49,9 +51,22 @@ function createWindow() {
   window.loadFile(join(__dirname, 'ui', 'index.html'));
 }
 
-app.whenReady().then(() => {
+if (!app.requestSingleInstanceLock()) app.quit();
+
+app.whenReady().then(async () => {
+  const filename = join(app.getPath('userData'), 'bancada-pro.sqlite');
+  const backups = localBackups(filename);
+  let restoreResult = '';
+  let backupError = '';
+  let schedulingRestore = false;
   try {
-    database = openStorage(join(app.getPath('userData'), 'bancada-pro.sqlite'));
+    if (await backups.applyPending()) restoreResult = 'Backup restaurado.';
+  } catch (error) {
+    console.error('Falha ao aplicar a restauração:', error);
+    restoreResult = 'A restauração falhou. A base anterior foi preservada.';
+  }
+  try {
+    database = openStorage(filename);
   } catch (error) {
     console.error('Falha ao inicializar SQLite:', error);
   }
@@ -63,7 +78,85 @@ app.whenReady().then(() => {
   });
 
   const desk = database && createServiceDesk(database);
-  const hub = portalClient();
+  const integrationsPaused = Boolean(database?.prepare(
+    "SELECT 1 FROM app_settings WHERE key = 'integrations_paused_after_restore'",
+  ).get());
+
+  async function automaticBackup() {
+    try {
+      await backups.automatic(database);
+      backupError = '';
+    } catch (error) {
+      console.error('Falha no backup automático:', error);
+      backupError = 'Não foi possível gerar o backup automático.';
+    }
+  }
+
+  if (database) {
+    backupTimer = setInterval(automaticBackup, 60 * 60 * 1000);
+    void automaticBackup();
+  }
+
+  ipcMain.handle('desk:backupStatus', () => ({
+    value: { latest: backups.latestAutomatic(), restoreResult, backupError, integrationsPaused, connected: Boolean(database) },
+  }));
+  ipcMain.handle('desk:exportBackup', async event => {
+    if (!database) return { error: 'Banco de dados local indisponível.' };
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Escolher pasta para salvar o backup', properties: ['openDirectory', 'createDirectory'],
+    });
+    if (canceled || !filePaths[0]) return { value: null };
+    try {
+      return { value: await backups.export(database, filePaths[0]) };
+    } catch (error) {
+      console.error('Falha ao exportar backup:', error);
+      return { error: error.code ? 'Não foi possível gravar o backup na pasta escolhida.' : error.message };
+    }
+  });
+  ipcMain.handle('desk:restoreBackup', async event => {
+    if (schedulingRestore) return { error: 'Já existe uma restauração em andamento.' };
+    schedulingRestore = true;
+    try {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+        title: 'Escolher backup do Bancada Pro', defaultPath: backups.directory, properties: ['openFile'],
+        filters: [{ name: 'Backup do Bancada Pro', extensions: ['sqlite'] }],
+      });
+      if (canceled || !filePaths[0]) return { value: false };
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning', title: 'Restaurar backup',
+        message: 'Substituir os dados locais pelo conteúdo do backup?',
+        detail: 'O aplicativo reiniciará e guardará uma cópia de segurança dos dados atuais antes de aplicar a restauração.',
+        buttons: ['Cancelar', 'Restaurar e reiniciar'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (response !== 1) return { value: false };
+      await backups.stage(filePaths[0]);
+      app.relaunch();
+      app.quit();
+      return { value: true };
+    } catch (error) {
+      console.error('Falha ao preparar restauração:', error);
+      return { error: error.code ? 'Não foi possível ler ou preparar este backup.' : error.message };
+    } finally {
+      schedulingRestore = false;
+    }
+  });
+  ipcMain.handle('desk:resumeIntegrations', async event => {
+    if (!database || !integrationsPaused) return { value: false };
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+      type: 'warning', title: 'Reativar integrações',
+      message: 'Retomar o WhatsApp automático e a comunicação com o portal?',
+      detail: 'Confirme após conferir os dados restaurados e as OS já publicadas.',
+      buttons: ['Cancelar', 'Reativar e reiniciar'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (response !== 1) return { value: false };
+    database.prepare("DELETE FROM app_settings WHERE key = 'integrations_paused_after_restore'").run();
+    app.relaunch();
+    app.quit();
+    return { value: true };
+  });
+
+  const hub = integrationsPaused ? null : portalClient();
   const publication = desk && createOrderPublication(database, desk.getOrder, hub, compressPublicPhoto);
   if (publication && hub) {
     let polling = false;
@@ -103,8 +196,8 @@ app.whenReady().then(() => {
     }
   });
 
-  const sender = metaSender(process.env, fetch, renderWhatsAppReceipt);
-  const readReceipts = receiptsClient();
+  const sender = integrationsPaused ? null : metaSender(process.env, fetch, renderWhatsAppReceipt);
+  const readReceipts = integrationsPaused ? null : receiptsClient();
   ipcMain.handle('desk:whatsappStatus', () => ({
     value: {
       configured: Boolean(desk && sender), receiptsConfigured: Boolean(desk && readReceipts),
@@ -201,6 +294,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('will-quit', () => {
+  clearInterval(backupTimer);
   clearInterval(whatsappTimer);
   clearInterval(budgetTimer);
   budgetTimer = undefined;

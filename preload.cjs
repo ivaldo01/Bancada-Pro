@@ -42,5 +42,9 @@ contextBridge.exposeInMainWorld('bancada', {
   updateSchedule: (id, input) => ipcRenderer.invoke('desk:updateSchedule', id, input),
   setStatus: (id, status, answers) => ipcRenderer.invoke('desk:setStatus', id, status, answers),
   saveReceipt: id => ipcRenderer.invoke('desk:saveReceipt', id),
+  backupStatus: () => ipcRenderer.invoke('desk:backupStatus'),
+  exportBackup: () => ipcRenderer.invoke('desk:exportBackup'),
+  restoreBackup: () => ipcRenderer.invoke('desk:restoreBackup'),
+  resumeIntegrations: () => ipcRenderer.invoke('desk:resumeIntegrations'),
   storageStatus: () => ipcRenderer.invoke('storage:status'),
 });
