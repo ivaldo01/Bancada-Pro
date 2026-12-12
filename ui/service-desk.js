@@ -324,6 +324,15 @@ function bindOrderPublication(container, id, current) {
       </form>` : `<p>${details.differentHub
         ? 'Configure o hub original da OS para atualizar ou revogar o link.'
         : 'Configure o endereço e a credencial do portal para publicar.'}</p>`}
+      ${details.configured && details.url ? `<section class="card desk-card"><h2>Perguntas ao cliente</h2>
+        <button type="button" class="stock-edit" data-load-questions>Consultar perguntas e respostas</button>
+        <div data-question-history></div>
+        ${details.pending?.revocation ? '' : `<form data-ask-question>
+          <label>Pergunta de sim ou não<textarea name="text" maxlength="280" required></textarea></label>
+          <p>Use apenas para informações do atendimento, como confirmar um backup.</p>
+          <button class="primary-button" type="submit">Publicar pergunta</button>
+        </form>`}
+      </section>` : ''}
       <p class="form-message" role="status" data-publication-feedback>${escapeHtml(feedback)}</p>`;
 
     const status = section.querySelector('[data-publication-feedback]');
@@ -338,6 +347,32 @@ function bindOrderPublication(container, id, current) {
       } finally {
         button.disabled = false;
       }
+    });
+    const readQuestions = section.querySelector('[data-load-questions]');
+    const askQuestion = section.querySelector('[data-ask-question]');
+    async function showQuestions(button, text) {
+      button.disabled = true;
+      try {
+        const rows = await deskCall('orderQuestions', id, text);
+        if (!current() || !status.isConnected) return;
+        const labels = { yes: 'Sim', no: 'Não', unsure: 'Não sei' };
+        section.querySelector('[data-question-history]').innerHTML = table('Histórico de perguntas', rows, [
+          ['Pergunta', row => escapeHtml(row.text)],
+          ['Resposta', row => labels[row.answer] ?? 'Aguardando resposta'],
+          ['Respondida em', row => row.answeredAt ? dateTime.format(new Date(row.answeredAt)) : '—'],
+        ], 'Nenhuma pergunta publicada.');
+        status.textContent = text === undefined ? 'Perguntas atualizadas.' : 'Pergunta publicada no portal.';
+        if (text !== undefined) askQuestion.reset();
+      } catch (error) {
+        if (current()) status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    readQuestions?.addEventListener('click', () => { void showQuestions(readQuestions); });
+    askQuestion?.addEventListener('submit', event => {
+      event.preventDefault();
+      void showQuestions(askQuestion.querySelector('button'), askQuestion.elements.text.value);
     });
     section.querySelector('[data-copy-portal]')?.addEventListener('click', async () => {
       const input = section.querySelector('[data-publication-url]');

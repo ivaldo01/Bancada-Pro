@@ -165,3 +165,9 @@ Em **Ordens de serviço → Abrir OS pela etiqueta**, selecione o campo e use um
 Na ficha da OS, abra **Base de conhecimento da bancada**. Em uma OS pronta ou entregue, registre o sintoma técnico, diagnóstico, solução e tempo efetivo em bancada. O registro leva as peças baixadas na OS no momento em que for salvo. Use a mesma descrição técnica para sintomas equivalentes.
 
 A consulta cruza o modelo e a descrição do sintoma sem diferenciar acentos, maiúsculas e pontuação. Cada sugestão mostra quantas OS concluídas tiveram o mesmo diagnóstico, solução e conjunto de peças, além do tempo médio e da média dos pagamentos ativos registrados. Reparos sem pagamento entram apenas na média de tempo. A base fica no SQLite da bancada.
+
+### Perguntas no portal da OS
+
+Com uma OS publicada, abra **Publicar no portal da OS → Perguntas ao cliente**. Publique uma pergunta que possa ser respondida com **Sim**, **Não** ou **Não sei**, como uma confirmação de backup. O cliente responde pelo link existente da OS. Em **Consultar perguntas e respostas**, a equipe vê a escolha e o horário da resposta. A página pública mostra apenas que a resposta foi recebida.
+
+O hub aceita uma pergunta pendente por vez, até dez por link ativo. A função exige conexão e usa o mesmo armazenamento da publicação. O histórico fica associado ao link no hub e é removido ao revogá-lo. Use esse fluxo para informações do atendimento. A solicitação protegida de credenciais tem um fluxo separado no plano do projeto.

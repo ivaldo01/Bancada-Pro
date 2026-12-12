@@ -54,6 +54,19 @@
         <h2>Fotos do atendimento</h2>
         <div class="public-photos" id="public-photos"></div>
       </section>
+      <section class="card" id="question-section" hidden>
+        <h2>Pergunta da assistência</h2>
+        <p id="question-text"></p>
+        <form id="question-form">
+          <label for="question-answer">Sua resposta</label>
+          <select id="question-answer" required>
+            <option value="">Selecione</option><option value="yes">Sim</option>
+            <option value="no">Não</option><option value="unsure">Não sei</option>
+          </select>
+          <button id="send-answer" type="submit">Enviar resposta</button>
+        </form>
+        <p id="question-message" role="status"></p>
+      </section>
       <section class="card" id="budget-section" hidden>
         <h2>Orçamento</h2>
         <ul class="budget-items" id="budget-items"></ul>

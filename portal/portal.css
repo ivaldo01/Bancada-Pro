@@ -80,3 +80,7 @@ footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var
 .budget-total { margin-bottom: 10px; }
 #approve-budget { background: var(--gold); border-color: var(--gold); width: 100%; }
 #budget-message { color: var(--muted); }
+
+#question-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#question-form[hidden] { display: none; }
+#question-answer { min-height: 40px; padding: 6px 10px; border: 1px solid #b4c5d9; border-radius: 8px; font: inherit; }

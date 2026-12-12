@@ -54,10 +54,16 @@ function projectSnapshot(snapshot, now = Date.now()) {
     .slice(0, maxPublicPhotos).filter(validPublicPhoto);
   const budget = projectBudget(snapshot.budget);
   const updateText = publicText(snapshot.publicUpdate?.text, 2000);
+  const lastQuestion = Array.isArray(snapshot.questions) ? snapshot.questions.at(-1) : null;
+  const question = typeof lastQuestion?.id === 'string' && /^[a-f0-9]{32}$/.test(lastQuestion.id)
+    && typeof lastQuestion.text === 'string'
+    ? { id: lastQuestion.id, text: publicText(lastQuestion.text, 280), answered: Boolean(lastQuestion.answer) }
+    : null;
   return {
     orderCode, device, status, receivedAt, timeline,
     ...(photos.length ? { photos } : {}),
     ...(budget ? { budget } : {}),
+    ...(question?.text ? { question } : {}),
     customerLabel: publicText(snapshot.customerLabel, 100),
     dueDate: publicDate(snapshot.dueDate),
     publicUpdate: updateText ? {
