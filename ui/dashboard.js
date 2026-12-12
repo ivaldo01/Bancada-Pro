@@ -53,21 +53,48 @@ function activityChart(data, days) {
   <ul class="activity-legend"><li>Entradas</li><li>Concluídas</li></ul>`;
 }
 
-function operationsMetrics({ inProgress, awaitingApproval, ready, onTime, scheduled }) {
+function operationsMetrics({ inProgress, awaitingApproval, ready, onTime, scheduled }, currentMonth) {
   const cards = [
     ['OS em bancada', inProgress, 'Ordens em andamento', 'metric-navy'],
     ['Aguardando aprovação', awaitingApproval, 'Pendentes de resposta', ''],
-    ['Prontas para retirada', ready, 'Aguardando entrega', 'metric-gold'],
+    ['Prontas para retirada', ready, 'Aguardando entrega', ''],
+    ...(currentMonth ? [['Faturamento do mês', financeMoney(currentMonth.gross), 'Recebimentos de OS', 'metric-gold']] : []),
     ['SLA no prazo', scheduled ? percentage.format(onTime / scheduled) : '—',
       scheduled ? `${onTime} de ${scheduled} OS ativas com previsão` : 'Sem OS ativas com previsão', ''],
   ];
 
-  return `<section class="dashboard-metrics" aria-label="Indicadores operacionais">
+  return `<section class="dashboard-metrics${currentMonth ? ' dashboard-metrics-finance' : ''}" aria-label="Indicadores operacionais">
     ${cards.map(([label, value, description, tone]) => `
       <article class="card dashboard-metric ${tone}">
         <h2>${label}</h2><strong class="code">${value}</strong><p>${description}</p>
       </article>`).join('')}
   </section>`;
+}
+
+const financeMonthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function dashboardMonths(today, paymentMonths) {
+  const byMonth = new Map(paymentMonths.map(row => [row.month, row]));
+  const date = new Date(today.slice(0, 7) + '-01T00:00:00Z');
+  return Array.from({ length: 12 }, () => {
+    const key = date.toISOString().slice(0, 7);
+    const label = financeMonthLabel.format(date);
+    date.setUTCMonth(date.getUTCMonth() - 1);
+    return { count: 0, gross: 0, fees: 0, net: 0, profit: 0, services: 0, parts: 0,
+      unclassified: 0, ...byMonth.get(key), key, label };
+  });
+}
+
+function dashboardRevenue(month) {
+  if (!month.count) return '<p class="dashboard-empty">Nenhum pagamento ativo neste mês.</p>';
+  const categories = [['Serviços', month.services], ['Peças', month.parts], ['Sem classificação', month.unclassified]];
+  return `<dl class="dashboard-revenue-summary">
+    ${[['Bruto', month.gross], ['Taxas', month.fees], ['Líquido', month.net], ['Lucro após custos e comissões', month.profit]]
+      .map(([label, total]) => `<div><dt>${label}</dt><dd class="code">${financeMoney(total)}</dd></div>`).join('')}
+    </dl>
+    <ul class="dashboard-revenue-categories">${categories.map(([label, total]) => `
+      <li><span>${label}</span><meter min="0" max="${month.gross}" value="${total}" aria-label="${label}"></meter>
+        <strong class="code">${financeMoney(total)}</strong></li>`).join('')}</ul>`;
 }
 
 function recentOrderRows(rows) {
@@ -108,12 +135,13 @@ async function renderDashboard(current) {
   try {
     const data = window.bancada ? await deskCall('dashboard') : demoDashboard();
     if (!active()) return;
+    const months = window.bancada ? dashboardMonths(data.metrics.today, data.paymentMonths) : [];
     content.innerHTML = `<div class="dashboard">
       <div class="dashboard-header">
         <h1>Dashboard</h1>
         ${window.bancada ? '' : '<p>Prévia com dados de exemplo</p>'}
       </div>
-      ${operationsMetrics(data.metrics)}
+      ${operationsMetrics(data.metrics, months[0])}
       <section class="card dashboard-section">
         <header class="dashboard-section-header">
           <h2>Entradas e conclusões</h2>
@@ -123,6 +151,14 @@ async function renderDashboard(current) {
         </header>
         <div id="dashboard-activity">${activityChart(data, activityDays)}</div>
       </section>
+      ${months.length ? `<section class="card dashboard-section">
+        <header class="dashboard-section-header">
+          <h2>Receita de serviços e peças</h2>
+          <label>Mês<select id="revenue-month">${months.map(month => option(month.key, month.label)).join('')}</select></label>
+        </header>
+        <div id="dashboard-revenue" aria-live="polite">${dashboardRevenue(months[0])}</div>
+        <p>Pagamentos ativos agrupados pelo mês do recebimento. <a class="text-link" href="#financeiro">Ver pagamentos no Financeiro</a></p>
+      </section>` : ''}
       <section class="card dashboard-section">
         <header class="dashboard-section-header">
           <h2>Últimas ordens de serviço</h2>
@@ -134,6 +170,14 @@ async function renderDashboard(current) {
         <div id="dashboard-recent">${recentOrderRows(data.recent)}</div>
       </section>
     </div>`;
+
+    const revenueMonth = content.querySelector('#revenue-month');
+    if (revenueMonth) {
+      const revenue = content.querySelector('#dashboard-revenue');
+      revenueMonth.addEventListener('change', () => {
+        revenue.innerHTML = dashboardRevenue(months.find(month => month.key === revenueMonth.value));
+      });
+    }
 
     const period = content.querySelector('#activity-period');
     const chart = content.querySelector('#dashboard-activity');

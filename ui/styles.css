@@ -322,6 +322,12 @@ form .intake-item { cursor: pointer; }
 .metric-navy p { color: #e0eaf7; }
 .metric-gold { background: var(--gold); border-color: var(--gold); color: var(--navy); }
 .metric-gold p { color: #223852; }
+.dashboard-metrics-finance { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dashboard-revenue-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
+.dashboard-revenue-summary dd { margin: 4px 0 0; font-weight: 700; }
+.dashboard-revenue-categories { display: grid; gap: 12px; padding: 0; list-style: none; }
+.dashboard-revenue-categories li { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(24px, 3fr) auto; align-items: center; gap: 12px; }
+.dashboard-revenue-categories meter { width: 100%; accent-color: var(--navy); }
 .dashboard-section { min-width: 0; }
 .dashboard-section-header h2 { font-size: 17px; }
 .dashboard-section-header label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }

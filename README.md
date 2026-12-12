@@ -120,3 +120,9 @@ Para corrigir um lançamento, estorne o registro local com um motivo e faça um 
 Em **Garantia**, busque um aparelho pelo modelo, cliente, IMEI ou número de série. Abra o cadastro para consultar as OS e garantias daquele aparelho. Reutilize o cadastro nas visitas seguintes para manter o histórico no mesmo lugar.
 
 Na OS entregue, abra **Histórico do aparelho e garantia** e registre o prazo em dias corridos e a cobertura combinada. O sistema usa a data da última entrega registrada no momento do lançamento e soma o prazo informado. A garantia fica vigente até o fim da data exibida. O período e a cobertura ficam preservados no histórico da OS.
+
+### Faturamento no Dashboard
+
+O Dashboard traz o faturamento do mês e um relatório dos últimos 12 meses com bruto, taxas, líquido e lucro após custos e comissões. Os totais agrupam pagamentos ativos por mês do recebimento. Ao estornar uma OS, o registro sai do total do mês original e continua no histórico do Financeiro.
+
+No lançamento, informe quanto do pagamento corresponde a peças. A diferença entra como serviço. Informe zero para um serviço sem peças ou deixe o campo vazio quando a divisão for desconhecida. Pagamentos anteriores à classificação também aparecem em **Sem classificação**.

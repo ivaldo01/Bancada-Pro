@@ -102,7 +102,7 @@ function migrateServiceDesk(database) {
   migrateCardPayments(database);
   migrateWarranty(database);
   database.exec(`
-    UPDATE app_settings SET value = '19' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18');
+    UPDATE app_settings SET value = '20' WHERE key = 'schema_version' IN ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19');
     COMMIT;
   `);
 }

@@ -16,6 +16,7 @@ function cardPaymentTable(payments, inOrder) {
     ['Data', row => dateTime.format(new Date(row.created_at))],
     ['Forma de pagamento', row => row.method === 'card' ? escapeHtml(displayCardRate(row)) : paymentMethods[row.method]],
     ['Bruto', row => financeMoney(row.gross_cents)],
+    ['Receita de peças', row => row.parts_cents == null ? '—' : financeMoney(row.parts_cents)],
     ['Taxa', row => financeMoney(row.fee_cents)],
     ['Líquido', row => financeMoney(row.net_cents)],
     ['Custos', row => financeMoney(row.cost_cents)],
@@ -120,6 +121,8 @@ function bindOrderCardPayments(container, order, id, current) {
         ${rates.length ? '' : '<p class="full-width" data-rate-help hidden>Cadastre uma taxa de cartão em <a class="text-link" href="#financeiro">Financeiro</a>.</p>'}
         <label>Valor recebido (R$)<input name="gross" inputmode="decimal" maxlength="12" required
           value="${suggested ? (suggested / 100).toFixed(2).replace('.', ',') : ''}"></label>
+        <label>Do total, quanto é de peças? (R$)<input name="parts" inputmode="decimal" maxlength="12"></label>
+        <p class="full-width">O restante será registrado como serviço. Informe zero se for só serviço ou deixe em branco se a divisão for desconhecida.</p>
         <label>Custos do reparo (R$)<input name="cost" inputmode="decimal" maxlength="12" required></label>
         ${order.technician ? `<label>Comissão de ${escapeHtml(order.technician)} (R$)
           <input name="commission" inputmode="decimal" maxlength="12"></label>` : ''}
@@ -148,6 +151,7 @@ function bindOrderCardPayments(container, order, id, current) {
         await deskCall(action, id, {
           method: values.method, rateId, expectedFeeBps: rate?.fee_bps,
           grossCents: hundredths(values.gross), costCents: hundredths(values.cost),
+          partsCents: values.parts?.trim() ? hundredths(values.parts) : null,
           commissionCents: values.commission ? hundredths(values.commission) : 0,
         });
       }
