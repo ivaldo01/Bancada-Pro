@@ -7,7 +7,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 20;
+const schemaVersion = 21;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -86,6 +86,16 @@ function migrateServiceDesk(database) {
       published_at TEXT,
       selection TEXT
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS order_portal_pending (
+      order_id INTEGER PRIMARY KEY REFERENCES service_orders(id),
+      origin TEXT NOT NULL,
+      payload TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER NOT NULL DEFAULT 0,
+      failure TEXT
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS order_portal_pending_due ON order_portal_pending(origin, next_attempt_at, order_id)
+      WHERE failure IS NULL;
     CREATE TABLE IF NOT EXISTS order_budgets (
       id INTEGER PRIMARY KEY,
       order_id INTEGER NOT NULL REFERENCES service_orders(id),

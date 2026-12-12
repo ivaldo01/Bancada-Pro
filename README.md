@@ -132,3 +132,9 @@ No lançamento, informe quanto do pagamento corresponde a peças. A diferença e
 O Bancada Pro cria uma cópia diária do SQLite enquanto o desktop está aberto e mantém as sete cópias automáticas mais recentes na pasta `backups` dos dados do aplicativo. As cópias incluem cadastros, ordens, fotos, estoque e financeiro. Em **Configurações → Backup e restauração**, use **Salvar backup em outra pasta** para guardar uma cópia fora do computador. Os arquivos contêm dados de clientes e devem ficar em local com acesso restrito.
 
 Para recuperar os dados, escolha **Restaurar backup**, selecione uma cópia criada pelo aplicativo e confirme o reinício. A aplicação valida o arquivo e preserva a base substituída na pasta `backups`. Avisos antigos que ainda estavam na fila do WhatsApp são cancelados para impedir reenvio. Confira os dados e as OS publicadas antes de usar **Reativar integrações** nas Configurações.
+
+### Fila de publicação do portal
+
+Ao publicar, atualizar ou revogar o link de uma OS, a bancada grava a operação no SQLite. O aplicativo tenta enviá-la quando está online e repete falhas temporárias com espera progressiva, inclusive após reiniciar. O link e a última confirmação exibidos só mudam quando o hub confirma a operação. Use **Atualizar situação** na seção de publicação da OS para consultar o andamento.
+
+A publicação usa a versão dos dados selecionados no momento do envio para a fila. Se a OS mudar depois disso, publique a nova versão. Uma revogação pendente pode deixar o link antigo acessível até a confirmação do hub. Se o portal rejeitar a operação, o motivo aparece na OS. Corrija a causa e solicite o envio novamente. Após restaurar um backup local, a equipe deve conferir os links publicados e solicitar novamente as operações necessárias.

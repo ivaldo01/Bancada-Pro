@@ -110,6 +110,7 @@ function localBackups(filename) {
             migrateServiceDesk(copy);
             createServiceDesk(copy);
             copy.exec(`
+              DELETE FROM order_portal_pending;
               UPDATE whatsapp_outbox SET state = 'canceled', public_summary = NULL WHERE state = 'queued';
               UPDATE whatsapp_outbox SET state = 'uncertain', public_summary = NULL WHERE state = 'sending';
               INSERT OR REPLACE INTO app_settings (key, value) VALUES ('integrations_paused_after_restore', '1');

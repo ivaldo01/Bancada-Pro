@@ -285,10 +285,16 @@ function bindOrderPublication(container, id, current) {
   if (!section) return;
 
   function paint(details, feedback = '') {
-    const selection = details.selection ?? { note: '', includeName: false, photoIds: [] };
+    const selection = details.pendingSelection ?? details.selection ?? { note: '', includeName: false, photoIds: [] };
     const photos = [...container.querySelectorAll('[data-order-photo]')];
     section.innerHTML = `
       <p>${details.publishedAt ? `Última publicação confirmada em ${dateTime.format(new Date(details.publishedAt))}.` : 'Nenhuma publicação confirmada.'}</p>
+      ${details.pending ? `<p data-portal-pending>${details.pending.failure
+        ? `Sincronização interrompida. ${escapeHtml(details.pending.failure)}`
+        : details.pending.revocation
+          ? 'Revogação pendente. O link pode continuar acessível até a confirmação.'
+          : 'Publicação salva neste computador. O envio será tentado automaticamente.'}</p>` : ''}
+      <button class="publication-revoke" type="button" data-reload-portal>Atualizar situação</button>
       ${details.url ? `<label class="publication-url">Link do cliente
         <input type="url" readonly value="${escapeHtml(details.url)}" data-publication-url>
       </label><div class="publication-actions">
@@ -306,7 +312,7 @@ function bindOrderPublication(container, id, current) {
           </label>`).join('')}
         </div></fieldset>` : ''}
         <div class="publication-actions">
-          <button class="primary-button" type="submit">${details.publishedAt ? 'Atualizar publicação' : 'Publicar no portal'}</button>
+          ${details.pending?.revocation ? '' : `<button class="primary-button" type="submit">${details.publishedAt ? 'Atualizar publicação' : 'Publicar no portal'}</button>`}
           ${details.canRevoke ? '<button class="publication-revoke" type="button" data-revoke-portal>Revogar link atual</button>' : ''}
         </div>
       </form>` : `<p>${details.differentHub
@@ -315,6 +321,18 @@ function bindOrderPublication(container, id, current) {
       <p class="form-message" role="status" data-publication-feedback>${escapeHtml(feedback)}</p>`;
 
     const status = section.querySelector('[data-publication-feedback]');
+    section.querySelector('[data-reload-portal]').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const updated = await deskCall('portalDetails', id);
+        if (current()) paint(updated);
+      } catch (error) {
+        if (current()) status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
     section.querySelector('[data-copy-portal]')?.addEventListener('click', async () => {
       const input = section.querySelector('[data-publication-url]');
       try {
@@ -350,30 +368,12 @@ function bindOrderPublication(container, id, current) {
     async function submit(input) {
       const buttons = form.querySelectorAll('button');
       for (const button of buttons) button.disabled = true;
-      status.textContent = 'Aguardando confirmação do portal…';
+      status.textContent = 'Salvando operação na fila…';
       try {
         const updated = await deskCall('changePortal', id, input);
-        if (current()) {
-          paint(updated, input === null ? 'Link revogado.' : 'Publicação confirmada.');
-          const budget = container.querySelector('[data-budget-content]');
-          if (budget && updated.budget?.approvedAt) budget.innerHTML = budgetEditor(updated.budget);
-        }
+        if (current()) paint(updated);
       } catch (error) {
-        if (current()) {
-          status.textContent = error.message;
-          // A timed-out first publication can still have reached the hub.
-          // Preserve the form while offering revocation on the reserved token.
-          const state = await deskCall('portalDetails', id).catch(() => null);
-          if (current() && state?.canRevoke && !form.querySelector('[data-revoke-portal]')) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'publication-revoke';
-            button.dataset.revokePortal = '';
-            button.textContent = 'Revogar link atual';
-            button.addEventListener('click', confirmRevocation);
-            form.querySelector('.publication-actions').append(button);
-          }
-        }
+        if (current()) status.textContent = error.message;
       } finally {
         for (const button of buttons) button.disabled = false;
       }
@@ -396,15 +396,12 @@ function bindOrderPublication(container, id, current) {
   }
 
   const details = section.closest('details');
-  let loaded = false;
   details.addEventListener('toggle', async () => {
-    if (!details.open || loaded) return;
-    loaded = true;
+    if (!details.open) return;
     try {
       const data = await deskCall('portalDetails', id);
-      if (current()) paint(data);
+      if (current() && details.open) paint(data);
     } catch (error) {
-      loaded = false;
       if (current()) section.textContent = error.message;
     }
   });
