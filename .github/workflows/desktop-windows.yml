@@ -7,6 +7,7 @@ on:
     paths:
       - 'desktop.cjs'
       - '*.cjs'
+      - 'test/**'
       - 'ui/**'
       - 'portal/**'
       - 'package*.json'
