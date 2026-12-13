@@ -7,7 +7,8 @@
     "start": "electron .",
     "preview": "node preview.cjs",
     "build:portal": "node scripts/build-portal.cjs",
-    "package:desktop": "node scripts/package-desktop.cjs"
+    "package:desktop": "node scripts/package-desktop.cjs",
+    "check:deployment": "node scripts/check-deployment.cjs"
   },
   "engines": {
     "node": ">=22.13"
