@@ -185,3 +185,9 @@ Em **Configurações → Identidade da loja**, salve o nome da assistência e um
 O workflow **Bancada Pro para Windows** gera um ZIP x64 e seu SHA-256 na aba **Actions** do GitHub. Ele testa o código, empacota o Electron com as dependências e verifica se o executável abre a base local. Para usar o pacote, extraia todo o ZIP e abra **Bancada Pro.exe**. O aplicativo usa a pasta de dados do usuário do Windows para a base SQLite e os backups. O pacote atual é um ZIP sem instalador e sem assinatura de distribuição.
 
 Para gerar a pasta do aplicativo em um ambiente de desenvolvimento Windows x64, rode `npm ci` e `npm run package:desktop`. O resultado fica em `desktop-dist`.
+
+### Verificação antes da implantação
+
+Carregue as variáveis do ambiente correspondente e execute `npm run check:deployment -- desktop` ou `npm run check:deployment -- hub`. O verificador lista configurações e modelos pendentes pelo nome e retorna código de saída 1 se encontrar pendências.
+
+Depois de publicar o hub, acrescente `--online` ao comando. No desktop, ele consulta uma publicação fictícia, a consulta de confirmações e o identificador do número na Meta. No perfil hub, testa a leitura do Redis com as três credenciais configuradas. As sondagens não publicam uma OS, não alteram o Redis e não enviam mensagens. A checagem informa se os nomes dos modelos estão configurados. A aprovação dos modelos na Meta, a entrega a um número de teste e o retorno do webhook são confirmados na validação em produção.
