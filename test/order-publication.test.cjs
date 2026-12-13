@@ -96,7 +96,6 @@ test('persiste a publicação offline e retoma sem anunciar link antes da confir
   const { tmpdir } = require('node:os');
   const { join } = require('node:path');
   const directory = mkdtempSync(join(tmpdir(), 'bancada-portal-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, 'bancada.sqlite');
   const env = { BANCADA_PORTAL_URL: 'https://fixture.example', BANCADA_PORTAL_PUBLICATION_TOKEN: 'f'.repeat(32) };
   let online = false;
@@ -107,7 +106,10 @@ test('persiste a publicação offline e retoma sem anunciar link antes da confir
     return Response.json({ published: options.method === 'PUT' });
   });
   let database = openStorage(filename);
-  t.after(() => { if (database.isOpen) database.close(); });
+  t.after(() => {
+    if (database.isOpen) database.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   let desk = createServiceDesk(database);
   const customerId = desk.addCustomer({ name: 'Cliente', phone: '85999990000', whatsappConsent: true });
   const deviceId = desk.addDevice({ customerId, category: 'Celular', model: 'Teste' });
