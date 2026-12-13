@@ -2,3 +2,5 @@ node_modules/
 *.sqlite*
 portal-dist/
 .vercel/
+
+desktop-dist/

@@ -179,3 +179,9 @@ No editor de orçamento, marque **Adicional opcional** nos itens que o cliente p
 ### Identidade da loja
 
 Em **Configurações → Identidade da loja**, salve o nome da assistência e um logotipo PNG ou JPEG de até 2 MB. A bancada usa a identidade no menu e nos comprovantes de entrada, incluindo o PDF enviado pelo WhatsApp. O portal incorpora a marca na próxima publicação de cada OS. Para voltar à identidade padrão, deixe o nome em branco e remova o logotipo.
+
+### Pacote para Windows
+
+O workflow **Bancada Pro para Windows** gera um ZIP x64 e seu SHA-256 na aba **Actions** do GitHub. Ele testa o código, empacota o Electron com as dependências e verifica se o executável abre a base local. Para usar o pacote, extraia todo o ZIP e abra **Bancada Pro.exe**. O aplicativo usa a pasta de dados do usuário do Windows para a base SQLite e os backups. O pacote atual é um ZIP sem instalador e sem assinatura de distribuição.
+
+Para gerar a pasta do aplicativo em um ambiente de desenvolvimento Windows x64, rode `npm ci` e `npm run package:desktop`. O resultado fica em `desktop-dist`.

@@ -1,0 +1,59 @@
+name: Bancada Pro para Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop.cjs'
+      - '*.cjs'
+      - 'ui/**'
+      - 'portal/**'
+      - 'package*.json'
+      - 'scripts/package-desktop.cjs'
+      - '.github/workflows/desktop-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --test
+      - run: npm run package:desktop
+      - name: Verificar inicialização e gerar ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-ChildItem desktop-dist -Directory -Filter '*-Windows-x64'
+          $exe = Join-Path $package.FullName 'Bancada Pro.exe'
+          $process = Start-Process -FilePath $exe -PassThru
+          try {
+            $database = Join-Path $env:APPDATA 'bancada-pro/bancada-pro.sqlite'
+            for ($i = 0; $i -lt 30 -and (!(Test-Path $database) -or $process.MainWindowHandle -eq 0) -and !$process.HasExited; $i++) {
+              Start-Sleep -Seconds 1
+              $process.Refresh()
+            }
+            if ($process.HasExited -or !(Test-Path $database) -or $process.MainWindowHandle -eq 0) { throw 'O pacote não abriu a janela e a base local no Windows.' }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+          $zip = Join-Path $PWD ($package.Name + '.zip')
+          Compress-Archive -LiteralPath $package.FullName -DestinationPath $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          "$hash  $($package.Name).zip" | Set-Content -Encoding ascii "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bancada-Pro-Windows-x64
+          path: |
+            Bancada-Pro-*-Windows-x64.zip
+            Bancada-Pro-*-Windows-x64.zip.sha256
+          if-no-files-found: error
