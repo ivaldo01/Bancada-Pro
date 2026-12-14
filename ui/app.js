@@ -15,9 +15,49 @@ const navigation = document.querySelector('#navigation');
 const content = document.querySelector('#content');
 const connectionStatus = document.querySelector('#connection-status');
 
-navigation.innerHTML = sections.map(({ id, label, icon }) =>
-  `<a href="#${id}"><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</a>`
-).join('');
+let staffSession = null;
+const roleLabel = { balcao: 'Balcão', tecnico: 'Técnico', admin: 'Administração' };
+const staffRole = () => staffSession?.user?.role ?? 'admin';
+const roleRoutes = { balcao: ['ordens', 'clientes', 'equipamentos', 'garantia'], tecnico: ['bancada', 'ordens'] };
+
+function renderStaffLogin(current) {
+  const setup = staffSession?.setup;
+  content.innerHTML = `<h1>${setup ? 'Cadastrar administração' : 'Entrar no Bancada Pro'}</h1>
+    ${form(setup ? 'Primeiro acesso' : 'Acesso da equipe', 'staffLogin', `
+      <label>Usuário<input name="username" maxlength="40" autocomplete="username" required></label>
+      <label>Senha<input name="password" type="password" maxlength="128" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
+    `, setup ? 'Criar administrador' : 'Entrar')}`;
+  bindInventoryForms(content, async (_, values) => {
+    const session = await deskCall(setup ? 'staffSetup' : 'staffLogin', values);
+    if (!current()) return;
+    staffSession = session;
+    history.replaceState(null, '', '#' + (roleRoutes[staffRole()]?.[0] ?? 'inicio'));
+    render();
+    void showStorageStatus();
+  });
+}
+
+function bindStaffManagement() {
+  const target = content.querySelector('#staff-management');
+  if (!target) return;
+  target.innerHTML = form('Cadastrar usuário da equipe', 'staffAdd', `
+    <label>Usuário<input name="username" maxlength="40" autocomplete="off" required></label>
+    <label>Senha inicial<input name="password" type="password" maxlength="128" minlength="10" autocomplete="new-password" required></label>
+    <label>Perfil<select name="role">${Object.entries(roleLabel).map(([role, label]) => option(role, label)).join('')}</select></label>
+    <p class="full-width">Para atribuir uma OS a um técnico, informe o usuário dele no campo Técnico responsável da OS.</p>
+  `, 'Cadastrar usuário');
+  const editor = target.querySelector('form');
+  bindInventoryForms(target, async (action, input) => {
+    const account = await deskCall(action, input);
+    editor.reset();
+    editor.querySelector('.form-message').textContent = 'Usuário cadastrado: ' + account.username;
+  });
+}
+
+document.querySelector('#staff-logout').addEventListener('click', async () => {
+  staffSession = await deskCall('staffLogout');
+  render();
+});
 
 document.querySelector('#today').textContent = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'long',
@@ -90,11 +130,23 @@ function render() {
   const version = ++renderVersion;
   const current = () => version === renderVersion;
   releaseDeskPhotos();
+  const signedIn = Boolean(staffSession?.user);
+  document.querySelector('#staff-logout').hidden = !signedIn;
+  document.querySelector('#staff-profile').textContent = signedIn ? roleLabel[staffRole()] : '';
+  if (window.bancada && !signedIn) {
+    navigation.innerHTML = '';
+    renderStaffLogin(current);
+    return;
+  }
+  const routes = roleRoutes[staffRole()];
+  const available = routes ? routes.map(id => sections.find(section => section.id === id)) : sections;
+  navigation.innerHTML = available.filter(section => staffRole() !== 'tecnico' || section.id !== 'ordens')
+    .map(({ id, label, icon }) => `<a href="#${id}"><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</a>`).join('');
   const orderDetail = /^#ordens\/([1-9]\d*)$/.exec(location.hash);
   const boardDetail = /^#bancada\/([1-9]\d*)$/.exec(location.hash);
   const warrantyDetail = /^#garantia\/([1-9]\d*)$/.exec(location.hash);
   const route = warrantyDetail ? '#garantia' : orderDetail ? '#ordens' : boardDetail ? '#bancada' : location.hash;
-  const active = sections.find(({ id }) => route === `#${id}`) ?? sections[0];
+  const active = available.find(({ id }) => route === `#${id}`) ?? available[0];
   const feedback = deskFeedback;
   deskFeedback = undefined;
   for (const link of navigation.querySelectorAll('a')) {
@@ -125,6 +177,10 @@ function render() {
     return;
   }
   if (deskRoutes.includes(active.id)) {
+    if (staffRole() === 'tecnico' && !orderDetail) {
+      void renderKanban(null, current, feedback);
+      return;
+    }
     void renderDesk(active.id, orderDetail ? Number(orderDetail[1]) : null, current, feedback);
     return;
   }
@@ -137,9 +193,10 @@ function render() {
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
       ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
-    ${active.id === 'configuracoes' && window.bancada ? '<div id="store-brand-settings"></div><div id="station-license"></div><div id="local-backup"></div>' : ''}
+    ${active.id === 'configuracoes' && window.bancada ? '<div id="staff-management"></div><div id="store-brand-settings"></div><div id="station-license"></div><div id="local-backup"></div>' : ''}
   `;
   if (active.id === 'configuracoes' && window.bancada) {
+    bindStaffManagement();
     void renderStoreBrand(current);
     void renderLocalBackup(current);
     void renderStationLicense(current);
@@ -235,7 +292,7 @@ async function showStorageStatus() {
   let status = 'Prévia no navegador';
   if (window.bancada) {
     try {
-      const [storage, whatsapp] = await Promise.all([window.bancada.storageStatus(), deskCall('whatsappStatus')]);
+      const [storage, whatsapp] = await Promise.all([window.bancada.storageStatus(), staffRole() === 'admin' ? deskCall('whatsappStatus') : Promise.resolve({})]);
       whatsappStatus = whatsapp.configured ? 'WhatsApp automático configurado.' : 'WhatsApp automático aguardando configuração da Meta.';
       whatsappStatus += whatsapp.portalLinksConfigured ? ' Envios de links configurados.' : ' Envios de links aguardando modelo aprovado.';
       whatsappStatus += whatsapp.publicUpdatesConfigured ? ' Avisos de atualização pública configurados.' : ' Avisos de atualização pública aguardando modelo aprovado.';
@@ -264,11 +321,21 @@ async function start() {
   if (window.bancada) {
     try {
       paintStoreBrand(await deskCall('storeBrand'));
+      staffSession = await deskCall('staffStatus');
     } catch {
-      // Use the default brand if the database is unavailable.
+      navigation.innerHTML = '';
+      content.innerHTML = '<h1>Banco de dados local indisponível</h1><button class="primary-button" type="button" data-recovery>Restaurar backup</button><p role="status"></p>';
+      content.querySelector('[data-recovery]').addEventListener('click', async () => {
+        try {
+          await deskCall('restoreBackup');
+        } catch (error) {
+          content.querySelector('[role="status"]').textContent = error.message;
+        }
+      });
+      return;
     }
   }
   render();
-  void showStorageStatus();
+  if (!window.bancada || staffSession?.user) void showStorageStatus();
 }
 void start();

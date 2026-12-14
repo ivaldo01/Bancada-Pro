@@ -14,14 +14,15 @@ function cardPaymentTable(payments, inOrder) {
   return table(inOrder ? 'Histórico de pagamentos da OS' : 'Últimos 100 pagamentos de OS', payments, [
     ...(!inOrder ? [['OS', row => `<a class="text-link code" href="#ordens/${row.order_id}">${orderCode(row.order_id)}</a>`]] : []),
     ['Data', row => dateTime.format(new Date(row.created_at))],
-    ['Forma de pagamento', row => row.method === 'card' ? escapeHtml(displayCardRate(row)) : paymentMethods[row.method]],
+    ['Forma de pagamento', row => row.method === 'card' && staffRole() === 'admin'
+      ? escapeHtml(displayCardRate(row)) : paymentMethods[row.method]],
     ['Bruto', row => financeMoney(row.gross_cents)],
-    ['Receita de peças', row => row.parts_cents == null ? '—' : financeMoney(row.parts_cents)],
+    ...(staffRole() === 'admin' ? [['Receita de peças', row => row.parts_cents == null ? '—' : financeMoney(row.parts_cents)],
     ['Taxa', row => financeMoney(row.fee_cents)],
     ['Líquido', row => financeMoney(row.net_cents)],
     ['Custos', row => financeMoney(row.cost_cents)],
     ['Comissão', row => row.commission_cents ? `${financeMoney(row.commission_cents)} · ${escapeHtml(row.technician)}` : '—'],
-    ['Lucro do reparo', row => financeMoney(row.profit_cents)],
+    ['Lucro do reparo', row => financeMoney(row.profit_cents)]] : []),
     ['Registro', row => row.voided_at
       ? `Estornado em ${dateTime.format(new Date(row.voided_at))} · ${escapeHtml(row.void_reason)}`
       : 'Ativo'],
@@ -107,7 +108,7 @@ function bindOrderCardPayments(container, order, id, current) {
     const suggested = order.budget?.totalCents;
     target.innerHTML = `<p class="desk-feedback" role="status">${escapeHtml(feedback)}</p>
       ${cardPaymentTable(payments, true)}
-      ${active ? form('Estornar registro local', 'voidCardPayment', `
+      ${active && staffRole() !== 'admin' ? '' : active ? form('Estornar registro local', 'voidCardPayment', `
         <p class="full-width">Esta ação corrige o histórico do Bancada Pro. Faça a devolução ao cliente pelo meio de pagamento original, quando aplicável.</p>
         ${textInput('Motivo do estorno', 'reason', 300, { required: true })}
       `, 'Estornar registro') : order.status === 'Cancelada' ? '<p>Esta OS está cancelada.</p>'
@@ -124,7 +125,7 @@ function bindOrderCardPayments(container, order, id, current) {
         <label>Do total, quanto é de peças? (R$)<input name="parts" inputmode="decimal" maxlength="12"></label>
         <p class="full-width">O restante será registrado como serviço. Informe zero se for só serviço ou deixe em branco se a divisão for desconhecida.</p>
         <label>Custos do reparo (R$)<input name="cost" inputmode="decimal" maxlength="12" required></label>
-        ${order.technician ? `<label>Comissão de ${escapeHtml(order.technician)} (R$)
+        ${order.technician && staffRole() === 'admin' ? `<label>Comissão de ${escapeHtml(order.technician)} (R$)
           <input name="commission" inputmode="decimal" maxlength="12"></label>` : ''}
         <p class="full-width">Some os custos de peças e outros custos diretos. Informe zero se não houver custos.</p>
       `, 'Registrar pagamento')}`;

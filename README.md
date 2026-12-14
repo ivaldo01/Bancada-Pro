@@ -191,3 +191,13 @@ Para gerar a pasta do aplicativo em um ambiente de desenvolvimento Windows x64, 
 Carregue as variáveis do ambiente correspondente e execute `npm run check:deployment -- desktop` ou `npm run check:deployment -- hub`. O verificador lista configurações e modelos pendentes pelo nome e retorna código de saída 1 se encontrar pendências.
 
 Depois de publicar o hub, acrescente `--online` ao comando. No desktop, ele consulta uma publicação fictícia, a consulta de confirmações e o identificador do número na Meta. No perfil hub, testa a leitura do Redis com as três credenciais configuradas. As sondagens não publicam uma OS, não alteram o Redis e não enviam mensagens. A checagem informa se os nomes dos modelos estão configurados. A aprovação dos modelos na Meta, a entrega a um número de teste e o retorno do webhook são confirmados na validação em produção.
+
+### Perfis de acesso no desktop
+
+No primeiro acesso após a atualização, o responsável pela instalação cria a conta de Administração. Em **Configurações**, a administração cadastra os usuários da equipe. Os perfis e as senhas são locais à base SQLite. Use **Sair** para trocar de usuário.
+
+- **Balcão** começa em Ordens de serviço. Pode cadastrar clientes e aparelhos, abrir e atribuir OS, registrar pagamentos e concluir a entrega. Faturamento, comissões e estornos ficam na Administração.
+- **Técnico** começa no Kanban. Vê as OS atribuídas ao seu usuário e pode registrar etapas do reparo, peças e a conclusão técnica. Ao atribuir uma OS, use o nome de usuário do técnico no campo **Técnico responsável**.
+- **Administração** começa no Dashboard e acessa o financeiro, estoque, backups e cadastro de usuários.
+
+Ao restaurar uma cópia, a estação recupera também os usuários daquele backup. Guarde o acesso administrativo correspondente à cópia.
