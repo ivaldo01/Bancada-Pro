@@ -426,3 +426,21 @@ form label.consent-choice { display: flex; align-items: center; }
 .purchase-receive { display: grid; grid-template-columns: minmax(58px, 80px) minmax(100px, 140px) max-content; gap: 6px; align-items: center; }
 .purchase-receive .primary-button { margin: 0; }
 .purchase-receive .form-message { grid-column: 1 / -1; }
+
+.staff-signed-out .layout { display: block; background: #eaf0f7; }
+.staff-signed-out .sidebar, .staff-signed-out .topbar { display: none; }
+.staff-signed-out main { min-height: 100dvh; display: grid; place-items: center; }
+.login-card { width: min(100%, 780px); display: grid; grid-template-columns: .9fr 1.1fr; overflow: hidden;
+  background: white; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 20px 55px #0d2c5422; }
+.login-brand { padding: 36px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  gap: 12px; border-top: 4px solid var(--gold); background: var(--navy); color: #fff; overflow-wrap: anywhere; }
+.login-brand strong { font-size: 26px; }
+.login-brand small { color: #f0cc77; font-family: Cinzel, serif; }
+.login-card form { display: grid; gap: 14px; padding: 36px; }
+.login-card h1 { margin: 0; font-size: 32px; }
+.login-card form p { margin: 0; color: var(--muted); }
+.login-card .primary-button { min-height: 42px; }
+@media (max-width: 650px) {
+  .login-card { grid-template-columns: 1fr; }
+  .login-brand, .login-card form { padding: 24px; }
+}

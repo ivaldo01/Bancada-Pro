@@ -201,3 +201,7 @@ No primeiro acesso após a atualização, o responsável pela instalação cria 
 - **Administração** começa no Dashboard e acessa o financeiro, estoque, backups e cadastro de usuários.
 
 Ao restaurar uma cópia, a estação recupera também os usuários daquele backup. Guarde o acesso administrativo correspondente à cópia.
+
+Em **Funcionários**, a Administração consulta e cadastra as contas locais da equipe. No Balcão, a equipe cria e acompanha OS e adiciona observações internas com autoria e data. O andamento do reparo é atualizado pelo técnico responsável ou pela Administração.
+
+Na abertura, selecione um técnico cadastrado ou deixe **Sem técnico**. Ordens livres aparecem na bancada dos técnicos, que podem assumi-las. Depois da atribuição, apenas o responsável pode repassar a OS a outro técnico. A Administração pode corrigir a atribuição. Se um cadastro antigo tiver um nome que não corresponde a um usuário, a Administração pode substituí-lo na ficha da OS.

@@ -98,8 +98,8 @@ app.whenReady().then(async () => {
       return operation(event, ...args);
     });
   }
-  for (const [action, method] of [['status','status'], ['setup','setup'], ['login','login'], ['logout','logout'], ['add','add']]) {
-    ipcMain.handle(`staff:${action}`, (event, input) => {
+  for (const [action, method] of [['status','status'], ['setup','setup'], ['login','login'], ['logout','logout'], ['add','add'], ['directory','directory'], ['technicians','technicians'], ['handoff','handoff'], ['notes','notes']]) {
+    ipcMain.handle(`staff:${action}`, (event, ...args) => {
       if (!staff) return { error: 'Banco de dados indisponível.' };
       const id = event.sender.id;
       if (!bound.has(id)) {
@@ -107,7 +107,7 @@ app.whenReady().then(async () => {
         event.sender.once('destroyed', () => { staff.logout(id); bound.delete(id); });
       }
       try {
-        return { value: staff[method](id, input) };
+        return { value: staff[method](id, ...args) };
       } catch (error) {
         return { error: error.code ? 'Não foi possível concluir a operação.' : error.message };
       }
@@ -347,6 +347,8 @@ app.whenReady().then(async () => {
     handle(`desk:${action}`, (event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {
+        if (action === 'addOrder') return { value: desk.addOrder(staff.assignmentInput(event.sender.id, null, args[0])) };
+        if (action === 'updateSchedule') return { value: desk.updateSchedule(args[0], staff.assignmentInput(event.sender.id, args[0], args[1])) };
         const value = desk[action](...args);
         if (action === 'list') return { value: staff.limitList(event.sender.id, value) };
         if (action === 'orderCardPayments') return { value: staff.visiblePayments(event.sender.id, value) };

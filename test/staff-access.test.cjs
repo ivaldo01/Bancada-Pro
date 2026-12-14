@@ -41,3 +41,40 @@ test('exige login, separa operações administrativas e limita o técnico à OS 
   staff.logout(2);
   assert.equal(staff.can(2, 'getOrder', [own]), false);
 });
+
+test('permite assumir OS livre e repassá-la apenas pelo atual responsável', t => {
+  const db = openStorage(':memory:');
+  t.after(() => db.close());
+  const desk = createServiceDesk(db);
+  const staff = createStaffAccess(db);
+  const password = '1234';
+  staff.setup(1, { username: 'gestora', password });
+  for (const [id, username, role] of [[2, 'ana', 'tecnico'], [3, 'bia', 'tecnico'], [4, 'balcao', 'balcao']]) {
+    staff.add(1, { username, password, role });
+    staff.login(id, { username, password });
+  }
+  assert.deepEqual(staff.directory(1).map(row => row.username), ['ana', 'balcao', 'bia', 'gestora']);
+  assert.throws(() => staff.directory(4), /restrito/);
+  const customerId = desk.addCustomer({ name: 'Cliente' });
+  const deviceId = desk.addDevice({ customerId, category: 'Celular', model: 'Teste' });
+  const id = desk.addOrder(staff.assignmentInput(4, null, { deviceId, reportedIssue: 'Tela', checklist: [], photos: [], dueDate: '2026-12-31' }));
+  const free = () => staff.limitList(2, desk.list()).orders.find(row => row.id === id);
+  assert.equal(free().available, true);
+  assert.equal(free().customer, '');
+  assert.equal(staff.can(2, 'getOrder', [id]), false);
+  assert.equal(staff.handoff(2, id), 'ana');
+  assert.throws(() => staff.handoff(3, id), /responsabilidade/);
+  assert.throws(() => staff.handoff(3, id, 'bia'), /responsabilidade/);
+  assert.throws(() => staff.assignmentInput(4, id, { technician: 'bia' }), /já tem responsável/);
+  assert.equal(staff.can(4, 'setStatus', [id, 'Pronta']), false);
+  assert.equal(staff.can(4, 'setStatus', [id, 'Entregue']), false);
+  assert.equal(staff.notes(4, id, 'Cliente confirmou o horário.')[0].author, 'balcao');
+  assert.equal(staff.notes(2, id)[0].note, 'Cliente confirmou o horário.');
+  assert.throws(() => staff.notes(3, id), /não tem acesso/);
+  assert.equal(staff.handoff(2, id, 'bia'), 'bia');
+  assert.equal(staff.can(2, 'getOrder', [id]), false);
+  assert.equal(staff.can(3, 'getOrder', [id]), true);
+  assert.equal(desk.getOrder(id).due_date, '2026-12-31');
+  assert.equal(staff.assignmentInput(1, id, { technician: 'ana' }).technician, 'ana');
+  assert.throws(() => staff.assignmentInput(4, null, { technician: 'gestora' }), /técnico cadastrado/);
+});

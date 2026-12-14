@@ -91,7 +91,7 @@ function boardMarkup() {
               <span>Técnico</span>
               <select data-technician-filter disabled><option>Todos os técnicos</option></select>
             </label>
-            ${preview ? '' : '<a class="primary-button kanban-new" href="#ordens">+ Nova OS</a>'}
+            ${preview || staffRole() === 'tecnico' ? '' : '<a class="primary-button kanban-new" href="#ordens">+ Nova OS</a>'}
           </div>
         </header>
         <div class="kanban-options">
@@ -113,7 +113,7 @@ function kanbanCard(order, selectedId, today) {
     <span class="kanban-code code">${orderCode(order.id)}</span>
     <strong>${escapeHtml(order.model)}</strong>
     <span class="kanban-customer">${escapeHtml(order.customer)}</span>
-    <span class="kanban-technician">${escapeHtml(order.technician || 'Sem técnico')}</span>
+    <span class="kanban-technician">${escapeHtml(order.available ? 'Disponível para assumir' : order.technician || 'Sem técnico')}</span>
     <span class="kanban-deadline">
       <span class="sla-badge sla-${sla.tone}">${escapeHtml(sla.text)}</span>
       ${order.due_date ? `<span class="code">${escapeHtml(displayDueDate(order.due_date))}</span>` : ''}
@@ -191,6 +191,15 @@ async function renderKanban(id, current, feedback) {
     if (!routeIsCurrent()) return;
     if (!order) throw new Error('Ordem de serviço não encontrada.');
     panel.querySelector('h2').innerHTML = `<span class="code">${orderCode(order.id)}</span> · ${escapeHtml(order.model)}`;
+    if (order.available) {
+      const body = panel.querySelector('.kanban-panel-body');
+      body.innerHTML = form('OS disponível', 'staffHandoff', '<p>Assuma esta OS para abrir a ficha e atualizar o reparo.</p>', 'Assumir OS');
+      bindInventoryForms(body, async () => {
+        await deskCall('staffHandoff', id);
+        if (routeIsCurrent()) { deskFeedback = 'OS atribuída a você.'; render(); }
+      });
+      return;
+    }
     panel.querySelector('.kanban-panel-body').innerHTML = detailPage(order, { inBoard: true, readOnly: !window.bancada });
     if (window.bancada) bindDeskActions(panel, order, id, routeIsCurrent);
   }
@@ -204,7 +213,10 @@ async function renderKanban(id, current, feedback) {
 
   if (id) {
     const example = exampleOrders.find(order => order.id === id);
-    const order = window.bancada ? deskCall('getOrder', id) : example && {
+    const order = window.bancada ? Promise.resolve(data).then(({ orders }) => {
+      const selected = orders.find(row => row.id === id);
+      return selected?.available ? selected : deskCall('getOrder', id);
+    }) : example && {
       ...example, category: 'Equipamento', checklist: ['Liga', 'Tela íntegra', 'Carcaça conferida', 'Conector conferido'], photos: [], history: [example],
     };
     pending.push(Promise.resolve(order).then(loadPanel).catch(error => {
