@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Acompanhar ordem de serviço | Bancada Pro</title>
   <link rel="stylesheet" href="/portal/portal.css">
   <script src="/portal/portal.js" defer></script>
@@ -14,9 +14,9 @@
   <header class="portal-header">
     <div class="portal-width heading">
       <div class="brand">
-        <span class="monogram" id="public-store-monogram" aria-hidden="true">S</span>
+        <span class="default-wordmark" id="public-store-monogram"><img src="/portal/logo-bancada.png" alt="Bancada Pro by Silva &amp; CO. Systems"></span>
         <img class="store-logo" id="public-store-logo" alt="" hidden>
-        <div><strong id="public-store-name">Bancada Pro</strong><small id="public-store-signature">Silva &amp; CO. Systems</small></div>
+        <div id="public-store-brand-text" hidden><strong id="public-store-name">Bancada Pro</strong><small id="public-store-signature">Silva &amp; CO. Systems</small></div>
       </div>
       <div class="order-heading" id="order-heading" hidden>
         <span class="order-code" id="order-code"></span>

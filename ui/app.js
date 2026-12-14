@@ -26,9 +26,9 @@ function renderStaffLogin(current) {
   document.title = 'Acesso | Bancada Pro';
   content.innerHTML = `<section class="login-card">
     <div class="login-brand">
-      ${currentStoreBrand?.logo ? `<img class="store-logo" src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : '<span class="monogram" aria-hidden="true">S</span>'}
-      <strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong>
-      <small>Bancada Pro · Silva &amp; CO. Systems</small>
+      ${currentStoreBrand?.logo ? `<img class="store-logo" src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : '<span class="default-wordmark"><img src="logo-bancada.png" alt="Bancada Pro by Silva &amp; CO. Systems"></span>'}
+      ${currentStoreBrand?.name || currentStoreBrand?.logo ? `<strong>${escapeHtml(currentStoreBrand.name || 'Bancada Pro')}</strong>
+      ${currentStoreBrand.logo ? '<small>Bancada Pro · Silva &amp; CO. Systems</small>' : ''}` : ''}
     </div>
     <form data-action="staffLogin">
       <h1>${setup ? 'Primeiro acesso' : 'Entrar'}</h1>
@@ -105,6 +105,7 @@ function paintStoreBrand(brand) {
   if (brand?.logo) logo.src = `data:image/png;base64,${brand.logo}`;
   else logo.removeAttribute('src');
   document.querySelector('#store-monogram').hidden = !logo.hidden;
+  document.querySelector('#store-brand-text').hidden = logo.hidden && !brand?.name;
   document.querySelector('#store-name').textContent = brand?.name || 'Bancada Pro';
   document.querySelector('#store-signature').textContent = brand?.name ? 'Bancada Pro · Silva & CO. Systems' : 'Silva & CO. Systems';
   document.querySelector('#store-heading').textContent = brand?.name || 'Assistência técnica';

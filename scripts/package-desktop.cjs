@@ -35,7 +35,7 @@ function packageDesktop() {
     for (const directory of ['ui', 'portal']) {
       const target = join(application, directory);
       mkdirSync(target);
-      for (const name of readdirSync(join(root, directory)).filter(name => /\.(?:cjs|js|html|css)$/.test(name))) {
+      for (const name of readdirSync(join(root, directory)).filter(name => /\.(?:cjs|js|html|css|png)$/.test(name))) {
         copyFileSync(join(root, directory, name), join(target, name));
       }
     }
