@@ -6,7 +6,7 @@ const { version, devDependencies } = require('../package.json');
 const output = join(root, 'desktop-dist');
 const { packages } = require('../package-lock.json');
 
-function packageDesktop() {
+async function packageDesktop() {
   const runtime = process.env.BANCADA_ELECTRON_DIST
     ? resolve(process.env.BANCADA_ELECTRON_DIST)
     : dirname(require('electron'));
@@ -24,7 +24,12 @@ function packageDesktop() {
   try {
     const bundle = join(temporary, 'bundle');
     cpSync(runtime, bundle, { recursive: true });
-    renameSync(join(bundle, original), join(bundle, windows ? 'Bancada Pro.exe' : 'Bancada Pro'));
+    const executable = join(bundle, windows ? 'Bancada Pro.exe' : 'Bancada Pro');
+    renameSync(join(bundle, original), executable);
+    if (windows) {
+      const { rcedit } = await import('rcedit');
+      await rcedit(executable, { icon: join(root, 'ui', 'icone-bancada.ico') });
+    }
     rmSync(join(bundle, 'resources', 'default_app.asar'), { force: true });
 
     const application = join(bundle, 'resources', 'app');
@@ -55,9 +60,7 @@ function packageDesktop() {
   }
 }
 
-try {
-  packageDesktop();
-} catch (error) {
+packageDesktop().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
-}
+});
