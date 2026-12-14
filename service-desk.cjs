@@ -1,3 +1,4 @@
+const { migrateStaffAccess } = require('./staff-access.cjs');
 const { migrateRepairKnowledge, createRepairKnowledge } = require('./repair-knowledge.cjs');
 const { migrateWarranty, createWarranty } = require('./warranty.cjs');
 const { migrateCardPayments, createCardPayments } = require('./card-payments.cjs');
@@ -8,7 +9,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 24;
+const schemaVersion = 25;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -116,6 +117,7 @@ function migrateServiceDesk(database) {
   migrateInventory(database);
   migrateCardPayments(database);
   migrateWarranty(database);
+  migrateStaffAccess(database);
   migrateRepairKnowledge(database);
   database.exec(`
     UPDATE app_settings SET value = '${schemaVersion}' WHERE key = 'schema_version'

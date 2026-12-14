@@ -1,3 +1,4 @@
+const { createStaffAccess } = require('./staff-access.cjs');
 const { createStoreBrand } = require('./store-brand.cjs');
 const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell } = require('electron');
 const QRCode = require('qrcode');
@@ -86,6 +87,33 @@ app.whenReady().then(async () => {
     console.error('Falha ao inicializar SQLite:', error);
   }
 
+  const staff = database && createStaffAccess(database);
+  const bound = new Set();
+  function handle(channel, operation) {
+    ipcMain.handle(channel, (event, ...args) => {
+      const action = channel.slice(5);
+      if (!staff?.can(event.sender.id, action, args) && action !== 'storeBrand' && !(!staff && action === 'restoreBackup')) {
+        return { error: 'Seu perfil não tem permissão para esta operação.' };
+      }
+      return operation(event, ...args);
+    });
+  }
+  for (const [action, method] of [['status','status'], ['setup','setup'], ['login','login'], ['logout','logout'], ['add','add']]) {
+    ipcMain.handle(`staff:${action}`, (event, input) => {
+      if (!staff) return { error: 'Banco de dados indisponível.' };
+      const id = event.sender.id;
+      if (!bound.has(id)) {
+        bound.add(id);
+        event.sender.once('destroyed', () => { staff.logout(id); bound.delete(id); });
+      }
+      try {
+        return { value: staff[method](id, input) };
+      } catch (error) {
+        return { error: error.code ? 'Não foi possível concluir a operação.' : error.message };
+      }
+    });
+  }
+
   ipcMain.handle('storage:status', () => {
     if (!database) return { connected: false };
     const row = database.prepare("SELECT value FROM app_settings WHERE key = 'schema_version'").get();
@@ -112,10 +140,10 @@ app.whenReady().then(async () => {
     void automaticBackup();
   }
 
-  ipcMain.handle('desk:backupStatus', () => ({
+  handle('desk:backupStatus', () => ({
     value: { latest: backups.latestAutomatic(), restoreResult, backupError, integrationsPaused, connected: Boolean(database) },
   }));
-  ipcMain.handle('desk:exportBackup', async event => {
+  handle('desk:exportBackup', async event => {
     if (!database) return { error: 'Banco de dados local indisponível.' };
     const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
       title: 'Escolher pasta para salvar o backup', properties: ['openDirectory', 'createDirectory'],
@@ -128,7 +156,7 @@ app.whenReady().then(async () => {
       return { error: error.code ? 'Não foi possível gravar o backup na pasta escolhida.' : error.message };
     }
   });
-  ipcMain.handle('desk:restoreBackup', async event => {
+  handle('desk:restoreBackup', async event => {
     if (schedulingRestore) return { error: 'Já existe uma restauração em andamento.' };
     schedulingRestore = true;
     try {
@@ -156,7 +184,7 @@ app.whenReady().then(async () => {
       schedulingRestore = false;
     }
   });
-  ipcMain.handle('desk:resumeIntegrations', async event => {
+  handle('desk:resumeIntegrations', async event => {
     if (!database || !integrationsPaused) return { value: false };
     const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
       type: 'warning', title: 'Reativar integrações',
@@ -175,8 +203,8 @@ app.whenReady().then(async () => {
   function refreshLicense() {
     return net.online ? license.refresh() : license.status();
   }
-  ipcMain.handle('desk:licenseStatus', () => ({ value: license.status() }));
-  ipcMain.handle('desk:refreshLicense', async () => ({ value: await refreshLicense() }));
+  handle('desk:licenseStatus', () => ({ value: license.status() }));
+  handle('desk:refreshLicense', async () => ({ value: await refreshLicense() }));
   if (license.status().state !== 'optional') {
     let nextLicenseCheck = 0;
     const checkLicense = async () => {
@@ -190,8 +218,8 @@ app.whenReady().then(async () => {
   }
 
   const storeBrand = database && createStoreBrand(database, normalizeStoreLogo);
-  ipcMain.handle('desk:storeBrand', () => ({ value: storeBrand?.get() ?? null }));
-  ipcMain.handle('desk:saveStoreBrand', (_event, input) => {
+  handle('desk:storeBrand', () => ({ value: storeBrand?.get() ?? null }));
+  handle('desk:saveStoreBrand', (_event, input) => {
     if (!storeBrand) return { error: 'Banco de dados local indisponível.' };
     try {
       return { value: storeBrand.save(input) };
@@ -219,7 +247,7 @@ app.whenReady().then(async () => {
     void checkBudget();
   }
   for (const [action, method] of [['portalDetails', 'details'], ['changePortal', 'requestChange'], ['refreshBudget', 'refreshBudget'], ['orderQuestions', 'questions']]) {
-    ipcMain.handle(`desk:${action}`, async (_event, ...args) => {
+    handle(`desk:${action}`, async (_event, ...args) => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
       if (!license.status().allowed && (
         (method === 'requestChange' && args[1] !== null)
@@ -237,7 +265,7 @@ app.whenReady().then(async () => {
     });
   }
 
-  ipcMain.handle('desk:portalQr', async (_event, id) => {
+  handle('desk:portalQr', async (_event, id) => {
     try {
       const url = publication?.details(id).url;
       return { value: url ? await QRCode.toDataURL(url, { width: 192, margin: 4, errorCorrectionLevel: 'M' }) : null };
@@ -248,7 +276,7 @@ app.whenReady().then(async () => {
 
   const sender = integrationsPaused ? null : metaSender(process.env, fetch, data => renderWhatsAppReceipt(data, storeBrand?.get()));
   const readReceipts = integrationsPaused ? null : receiptsClient();
-  ipcMain.handle('desk:whatsappStatus', () => ({
+  handle('desk:whatsappStatus', () => ({
     value: {
       configured: Boolean(desk && sender && license.status().allowed), receiptsConfigured: Boolean(desk && readReceipts),
       portalLinksConfigured: Boolean(desk && sender?.portalOrigin),
@@ -294,7 +322,7 @@ app.whenReady().then(async () => {
     void tick();
   }
 
-  ipcMain.handle('desk:purchaseMessage', async (_event, supplierId, action, purchaseId) => {
+  handle('desk:purchaseMessage', async (_event, supplierId, action, purchaseId) => {
     if (!desk) return { error: 'Banco de dados local indisponível.' };
     try {
       const { phone, text } = purchaseId == null ? desk.purchaseMessage(supplierId) : desk.purchaseOrderMessage(purchaseId);
@@ -316,10 +344,13 @@ app.whenReady().then(async () => {
   });
 
   for (const action of ['repairKnowledge', 'saveRepairKnowledge', 'findWarrantyDevices', 'deviceHistory', 'orderWarranty', 'registerWarranty', 'cardFinance', 'addCashMovement', 'orderCardPayments', 'saveCardRate', 'registerCardPayment', 'voidCardPayment', 'dashboard', 'whatsappHistory', 'inventory', 'createPurchaseOrder', 'receivePurchaseItem', 'cancelPurchaseOrder', 'saveSupplier', 'savePart', 'adjustStock', 'orderInventory', 'setPartNeed', 'consumePart', 'reverseConsumption', 'openRMA', 'updateRMA', 'list', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder', 'getOrder', 'updateSchedule', 'setStatus', 'saveBudget']) {
-    ipcMain.handle(`desk:${action}`, (_event, ...args) => {
+    handle(`desk:${action}`, (event, ...args) => {
       if (!desk) return { error: 'Banco de dados local indisponível.' };
       try {
-        return { value: desk[action](...args) };
+        const value = desk[action](...args);
+        if (action === 'list') return { value: staff.limitList(event.sender.id, value) };
+        if (action === 'orderCardPayments') return { value: staff.visiblePayments(event.sender.id, value) };
+        return { value };
       } catch (error) {
         if (!error.code) return { error: error.message };
         console.error('Falha na operação da bancada:', error);
@@ -328,7 +359,7 @@ app.whenReady().then(async () => {
     });
   }
 
-  ipcMain.handle('desk:findLabelOrder', (_event, value) => {
+  handle('desk:findLabelOrder', (_event, value) => {
     try {
       if (!database) throw new Error('Banco de dados local indisponível.');
       const id = readLabelOrderId(value);
@@ -341,7 +372,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('desk:outputOrderLabel', async (event, id, action) => {
+  handle('desk:outputOrderLabel', async (event, id, action) => {
     if (!desk) return { error: 'Banco de dados local indisponível.' };
     if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
     let labelWindow;
@@ -383,7 +414,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('desk:saveReceipt', async (event, id) => {
+  handle('desk:saveReceipt', async (event, id) => {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
     const window = BrowserWindow.fromWebContents(event.sender);
     const { canceled, filePath } = await dialog.showSaveDialog(window, {

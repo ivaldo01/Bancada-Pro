@@ -200,7 +200,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   }).join('');
 
   return `
-    ${readOnly ? '' : `<div class="desk-actions">${inBoard
+    ${readOnly || staffRole() === 'tecnico' ? '' : `<div class="desk-actions">${inBoard
       ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
       <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button>
@@ -223,19 +223,23 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
         <div class="full-width"><dt>Checklist de entrada</dt><dd>${escapeHtml(order.checklist.join(' · ') || 'Nenhum item marcado')}</dd></div>
       </dl>
     </article>
-    ${readOnly ? '' : form('Técnico e prazo', 'updateSchedule', orderScheduleFields(order), 'Salvar técnico e prazo')}
+    ${readOnly || staffRole() === 'tecnico' ? '' : form('Técnico e prazo', 'updateSchedule', orderScheduleFields(order), 'Salvar técnico e prazo')}
     ${readOnly ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
-      ${order.statuses.filter(status => status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status))
+      ${order.statuses.filter(status => {
+        if (staffRole() === 'balcao' && !['Entregue', 'Cancelada'].includes(status)) return false;
+        if (staffRole() === 'tecnico' && ['Recebida', 'Entregue', 'Cancelada'].includes(status)) return false;
+        return status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status);
+      })
         .map(status => option(status, status === 'Pronta' ? 'Pronta para retirada' : status, status === order.status)).join('')}</select></label>
       ${exitFields(order)}
     `, 'Atualizar status')}
-    ${readOnly ? '' : orderStockSection()}
-    ${readOnly ? '' : budgetSection(order.budget)}
-    ${readOnly ? '' : cardPaymentSection()}
-    ${readOnly ? '' : warrantySection()}
-    ${readOnly ? '' : repairKnowledgeSection()}
-    ${!readOnly ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
+    ${readOnly || staffRole() === 'balcao' ? '' : orderStockSection()}
+    ${readOnly || staffRole() === 'tecnico' ? '' : budgetSection(order.budget)}
+    ${readOnly || staffRole() === 'tecnico' ? '' : cardPaymentSection()}
+    ${readOnly || staffRole() === 'tecnico' ? '' : warrantySection()}
+    ${readOnly || staffRole() === 'balcao' ? '' : repairKnowledgeSection()}
+    ${!readOnly && staffRole() !== 'tecnico' ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
     ${recordedExitCheck(order)}
