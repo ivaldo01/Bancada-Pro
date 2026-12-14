@@ -25,7 +25,7 @@ function renderStaffLogin(current) {
   content.innerHTML = `<h1>${setup ? 'Cadastrar administração' : 'Entrar no Bancada Pro'}</h1>
     ${form(setup ? 'Primeiro acesso' : 'Acesso da equipe', 'staffLogin', `
       <label>Usuário<input name="username" maxlength="40" autocomplete="username" required></label>
-      <label>Senha<input name="password" type="password" maxlength="128" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
+      <label>Senha<input name="password" type="password" maxlength="128" minlength="4" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
     `, setup ? 'Criar administrador' : 'Entrar')}`;
   bindInventoryForms(content, async (_, values) => {
     const session = await deskCall(setup ? 'staffSetup' : 'staffLogin', values);
@@ -42,7 +42,7 @@ function bindStaffManagement() {
   if (!target) return;
   target.innerHTML = form('Cadastrar usuário da equipe', 'staffAdd', `
     <label>Usuário<input name="username" maxlength="40" autocomplete="off" required></label>
-    <label>Senha inicial<input name="password" type="password" maxlength="128" minlength="10" autocomplete="new-password" required></label>
+    <label>Senha inicial<input name="password" type="password" maxlength="128" minlength="4" autocomplete="new-password" required></label>
     <label>Perfil<select name="role">${Object.entries(roleLabel).map(([role, label]) => option(role, label)).join('')}</select></label>
     <p class="full-width">Para atribuir uma OS a um técnico, informe o usuário dele no campo Técnico responsável da OS.</p>
   `, 'Cadastrar usuário');
