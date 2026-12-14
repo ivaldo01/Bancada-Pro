@@ -24,8 +24,8 @@ function createStaffAccess(database) {
   function create(input, role) {
     const username = typeof input?.username === 'string' ? input.username.trim().toLowerCase() : '';
     if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw new Error('Use um usuário de 3 a 40 caracteres, com letras, números, ponto, hífen ou sublinhado.');
-    if (typeof input.password !== 'string' || input.password.length < 10 || input.password.length > 128) {
-      throw new Error('Use uma senha de 10 a 128 caracteres.');
+    if (typeof input.password !== 'string' || input.password.length < 4 || input.password.length > 128) {
+      throw new Error('Use uma senha de 4 a 128 caracteres.');
     }
     if (!['admin', 'balcao', 'tecnico'].includes(role)) throw new Error('Selecione um perfil válido.');
     if (accounts.get(username)) throw new Error('Este usuário já existe.');
