@@ -81,7 +81,10 @@ function devicePage({ customers, devices }) {
 }
 
 function orderScheduleFields(order = {}) {
-  return `<label>Técnico responsável<input name="technician" maxlength="120" value="${escapeHtml(order.technician)}"></label>
+  return `<label>Técnico responsável<select name="technician" data-order-technician="${escapeHtml(order.technician)}"
+    ${staffRole() === 'balcao' && order.technician ? 'disabled' : ''}>
+    ${option('', 'Sem técnico')}${order.technician ? option(order.technician, order.technician, true) : ''}
+  </select></label>
     <label>Previsão de entrega<input name="dueDate" type="date" min="1000-01-01" max="9999-12-31" value="${escapeHtml(order.due_date)}"></label>`;
 }
 
@@ -142,12 +145,15 @@ function orderPage({ devices, orders, maxPhotos, maxPhotoSize }) {
     <label class="full-width">Fotos de entrada<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Até ${maxPhotos} fotos em JPEG, PNG ou WebP, com ${maxPhotoSize / 1024 / 1024} MB por foto.</small>
     </label>
-  `, 'Abrir ordem de serviço') : '<p>Cadastre um <a class="text-link" href="#equipamentos">equipamento</a> para abrir uma ordem de serviço.</p>';
+  `, 'Abrir ordem de serviço') : `<section class="card desk-card"><h2>Nova ordem de serviço</h2>
+    <p>Cadastre o cliente e o equipamento para abrir a OS.</p><div class="publication-actions">
+    <a class="primary-button" href="#clientes">Cadastrar cliente</a>
+    <a class="primary-button" href="#equipamentos">Cadastrar equipamento</a></div></section>`;
 
-  return form('Abrir OS pela etiqueta', 'findLabelOrder', `
+  return registration + form('Abrir OS pela etiqueta', 'findLabelOrder', `
     <label>QR da bancada ou número da OS<input name="labelCode" maxlength="32" autocomplete="off"
       placeholder="OS-000123" required><small>Selecione o campo e leia o QR com o leitor configurado para enviar Enter.</small></label>
-  `, 'Abrir OS') + registration + table('Ordens registradas', orders, [
+  `, 'Abrir OS') + table('Ordens registradas', orders, [
     ['Código', row => `<a class="text-link code" href="#ordens/${row.id}">${orderCode(row.id)}</a>`],
     ['Cliente', row => escapeHtml(row.customer)], ['Equipamento', row => escapeHtml(row.model)],
     ['Status', row => escapeHtml(row.status)], ['Técnico', row => escapeHtml(row.technician || 'Sem técnico')],
@@ -224,10 +230,9 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       </dl>
     </article>
     ${readOnly || staffRole() === 'tecnico' ? '' : form('Técnico e prazo', 'updateSchedule', orderScheduleFields(order), 'Salvar técnico e prazo')}
-    ${readOnly ? '' : form('Status da ordem', 'setStatus', `
+    ${readOnly || staffRole() === 'balcao' ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
       ${order.statuses.filter(status => {
-        if (staffRole() === 'balcao' && !['Entregue', 'Cancelada'].includes(status)) return false;
         if (staffRole() === 'tecnico' && ['Recebida', 'Entregue', 'Cancelada'].includes(status)) return false;
         return status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status);
       })
@@ -242,6 +247,8 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${!readOnly && staffRole() !== 'tecnico' ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
+    ${readOnly ? '' : '<section class="card desk-card" data-staff-notes></section>'}
+    ${!readOnly && staffRole() === 'tecnico' && !['Entregue', 'Cancelada'].includes(order.status) ? '<div data-handoff></div>' : ''}
     ${recordedExitCheck(order)}
     ${table('Histórico de status', order.history, [
       ['Status', row => escapeHtml(row.status)], ['Data', row => dateTime.format(new Date(row.created_at))],
@@ -484,6 +491,51 @@ function bindWhatsAppHistory(container, id, current) {
 }
 
 function bindDeskActions(container, data, id, current) {
+  const selects = [...container.querySelectorAll('[data-order-technician]:not([disabled])')];
+  const handoff = container.querySelector('[data-handoff]');
+  if (selects.length || handoff) {
+    void deskCall('staffTechnicians').then(rows => {
+      if (!current()) return;
+      for (const select of selects) {
+        const saved = select.dataset.orderTechnician;
+        select.innerHTML = option('', 'Sem técnico')
+          + rows.map(({ username }) => option(username, username, saved.toLowerCase() === username)).join('')
+          + (saved && !rows.some(row => row.username === saved.toLowerCase()) ? option(saved, saved, true) : '');
+      }
+      if (handoff) {
+        const others = rows.filter(({ username }) => username !== staffSession.user.username);
+        if (!others.length) return;
+        handoff.innerHTML = form('Repassar serviço', 'staffHandoff', `
+          <label>Novo técnico<select name="destination" required>${option('', 'Selecione')}
+            ${others.map(({ username }) => option(username, username)).join('')}</select></label>
+        `, 'Repassar OS');
+        bindInventoryForms(handoff, async (_, values) => {
+          await deskCall('staffHandoff', id, values.destination);
+          if (current()) { deskFeedback = 'OS repassada.'; location.hash = '#bancada'; }
+        });
+      }
+    }).catch(error => {
+      if (current() && handoff) handoff.textContent = error.message;
+    });
+  }
+  const notes = container.querySelector('[data-staff-notes]');
+  if (notes) {
+    notes.innerHTML = form('Observações internas da OS', 'staffNotes',
+      '<label class="full-width">Observação<textarea name="text" maxlength="2000" required></textarea></label>', 'Adicionar observação')
+      + '<div data-staff-note-history></div>';
+    const history = notes.querySelector('[data-staff-note-history]');
+    const paint = rows => {
+      if (current()) history.innerHTML = table('Histórico de observações', rows, [
+        ['Data', row => dateTime.format(new Date(row.created_at))],
+        ['Funcionário', row => escapeHtml(row.author)], ['Observação', row => escapeHtml(row.note)],
+      ], 'Nenhuma observação registrada.');
+    };
+    bindInventoryForms(notes, async (_, values) => {
+      paint(await deskCall('staffNotes', id, values.text));
+      notes.querySelector('form').reset();
+    });
+    void deskCall('staffNotes', id).then(paint).catch(error => { if (current()) history.textContent = error.message; });
+  }
   if (id) bindOrderStock(container, data, id, current);
   bindOrderCardPayments(container, data, id, current);
   bindOrderWarranty(container, id, current);
@@ -492,6 +544,7 @@ function bindDeskActions(container, data, id, current) {
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
+    if (['staffHandoff', 'staffNotes'].includes(editor.dataset.action)) continue;
     const exit = editor.querySelector('.exit-fields');
     if (exit) {
       const status = editor.elements.namedItem('status');

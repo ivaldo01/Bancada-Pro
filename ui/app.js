@@ -8,6 +8,7 @@ const sections = [
   { id: 'estoque', label: 'Estoque e peças', icon: '◇', description: 'Controle de peças e baixas por ordem de serviço.', milestone: 4 },
   { id: 'garantia', label: 'Garantia', icon: '✓', description: 'Histórico de reparos e garantias por aparelho.', milestone: 4 },
   { id: 'financeiro', label: 'Financeiro', icon: '＄', description: 'Caixa, pagamentos e comissões técnicas.', milestone: 4 },
+  { id: 'funcionarios', label: 'Funcionários', icon: '♙' },
   { id: 'configuracoes', label: 'Configurações', icon: '⚙', description: 'Consulte o status do armazenamento da estação.' },
 ];
 
@@ -22,11 +23,28 @@ const roleRoutes = { balcao: ['ordens', 'clientes', 'equipamentos', 'garantia'],
 
 function renderStaffLogin(current) {
   const setup = staffSession?.setup;
-  content.innerHTML = `<h1>${setup ? 'Cadastrar administração' : 'Entrar no Bancada Pro'}</h1>
-    ${form(setup ? 'Primeiro acesso' : 'Acesso da equipe', 'staffLogin', `
+  document.title = 'Acesso | Bancada Pro';
+  content.innerHTML = `<section class="login-card">
+    <div class="login-brand">
+      ${currentStoreBrand?.logo ? `<img class="store-logo" src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : '<span class="monogram" aria-hidden="true">S</span>'}
+      <strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong>
+      <small>Bancada Pro · Silva &amp; CO. Systems</small>
+    </div>
+    <form data-action="staffLogin">
+      <h1>${setup ? 'Primeiro acesso' : 'Entrar'}</h1>
+      <p>${setup ? 'Cadastre a conta de administração da loja.' : 'Use sua conta da equipe para acessar a bancada.'}</p>
       <label>Usuário<input name="username" maxlength="40" autocomplete="username" required></label>
       <label>Senha<input name="password" type="password" maxlength="128" minlength="4" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
-    `, setup ? 'Criar administrador' : 'Entrar')}`;
+      <label class="consent-choice"><input type="checkbox" data-show-password> Mostrar senha</label>
+      <p class="form-message" role="alert"></p>
+      <button class="primary-button" type="submit">${setup ? 'Criar administrador' : 'Entrar'}</button>
+    </form>
+  </section>`;
+  const editor = content.querySelector('form');
+  editor.querySelector('[data-show-password]').addEventListener('change', event => {
+    editor.elements.password.type = event.target.checked ? 'text' : 'password';
+  });
+  editor.elements.username.focus();
   bindInventoryForms(content, async (_, values) => {
     const session = await deskCall(setup ? 'staffSetup' : 'staffLogin', values);
     if (!current()) return;
@@ -37,21 +55,32 @@ function renderStaffLogin(current) {
   });
 }
 
-function bindStaffManagement() {
+async function bindStaffManagement(current) {
   const target = content.querySelector('#staff-management');
   if (!target) return;
-  target.innerHTML = form('Cadastrar usuário da equipe', 'staffAdd', `
+  target.innerHTML = '<div data-staff-directory></div>' + form('Cadastrar usuário da equipe', 'staffAdd', `
     <label>Usuário<input name="username" maxlength="40" autocomplete="off" required></label>
     <label>Senha inicial<input name="password" type="password" maxlength="128" minlength="4" autocomplete="new-password" required></label>
     <label>Perfil<select name="role">${Object.entries(roleLabel).map(([role, label]) => option(role, label)).join('')}</select></label>
-    <p class="full-width">Para atribuir uma OS a um técnico, informe o usuário dele no campo Técnico responsável da OS.</p>
   `, 'Cadastrar usuário');
+  async function paintDirectory() {
+    const rows = await deskCall('staffDirectory');
+    if (!current()) return;
+    target.querySelector('[data-staff-directory]').innerHTML = table('Equipe cadastrada', rows, [
+      ['Usuário', row => escapeHtml(row.username)],
+      ['Perfil', row => roleLabel[row.role]],
+    ], 'Nenhum funcionário cadastrado.');
+  }
   const editor = target.querySelector('form');
   bindInventoryForms(target, async (action, input) => {
     const account = await deskCall(action, input);
     editor.reset();
     editor.querySelector('.form-message').textContent = 'Usuário cadastrado: ' + account.username;
+    await paintDirectory();
   });
+  try { await paintDirectory(); } catch (error) {
+    if (current()) target.querySelector('[data-staff-directory]').textContent = error.message;
+  }
 }
 
 document.querySelector('#staff-logout').addEventListener('click', async () => {
@@ -131,6 +160,7 @@ function render() {
   const current = () => version === renderVersion;
   releaseDeskPhotos();
   const signedIn = Boolean(staffSession?.user);
+  document.body.classList.toggle('staff-signed-out', Boolean(window.bancada && !signedIn));
   document.querySelector('#staff-logout').hidden = !signedIn;
   document.querySelector('#staff-profile').textContent = signedIn ? roleLabel[staffRole()] : '';
   if (window.bancada && !signedIn) {
@@ -156,6 +186,11 @@ function render() {
 
   document.title = `${active.label} | Bancada Pro`;
   content.classList.toggle('kanban-view', active.id === 'bancada');
+  if (active.id === 'funcionarios' && window.bancada) {
+    content.innerHTML = '<h1>Funcionários</h1><div id="staff-management"></div>';
+    void bindStaffManagement(current);
+    return;
+  }
   if (active.id === 'inicio') {
     void renderDashboard(current);
     return;
@@ -193,10 +228,9 @@ function render() {
       <p>${active.milestone ? 'Este módulo ainda está em desenvolvimento.' : connectionStatus.textContent}</p>
       ${active.id === 'configuracoes' ? `<p>${whatsappStatus}</p>` : ''}
     </section>
-    ${active.id === 'configuracoes' && window.bancada ? '<div id="staff-management"></div><div id="store-brand-settings"></div><div id="station-license"></div><div id="local-backup"></div>' : ''}
+    ${active.id === 'configuracoes' && window.bancada ? '<div id="store-brand-settings"></div><div id="station-license"></div><div id="local-backup"></div>' : ''}
   `;
   if (active.id === 'configuracoes' && window.bancada) {
-    bindStaffManagement();
     void renderStoreBrand(current);
     void renderLocalBackup(current);
     void renderStationLicense(current);
@@ -315,7 +349,7 @@ async function showStorageStatus() {
 
 window.addEventListener('hashchange', () => {
   render();
-  content.focus();
+  if (!window.bancada || staffSession?.user) content.focus();
 });
 async function start() {
   if (window.bancada) {
