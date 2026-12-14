@@ -14,7 +14,8 @@
     "node": ">=22.13"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "rcedit": "5.0.2"
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",

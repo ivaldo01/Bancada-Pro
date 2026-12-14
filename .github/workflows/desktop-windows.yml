@@ -36,6 +36,23 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $package = Get-ChildItem desktop-dist -Directory -Filter '*-Windows-x64'
           $exe = Join-Path $package.FullName 'Bancada Pro.exe'
+          Add-Type -AssemblyName System.Drawing
+          function Get-ExecutableIconHash($path) {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
+            if ($null -eq $icon) { throw 'O executável não tem ícone extraível.' }
+            $stream = [System.IO.MemoryStream]::new()
+            try {
+              $icon.Save($stream)
+              return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($stream.ToArray()))
+            } finally {
+              $icon.Dispose()
+              $stream.Dispose()
+            }
+          }
+          $electron = node -p "require('electron')"
+          if ((Get-ExecutableIconHash $exe) -eq (Get-ExecutableIconHash $electron)) {
+            throw 'O executável ainda contém o ícone padrão do Electron.'
+          }
           $process = Start-Process -FilePath $exe -PassThru
           try {
             $database = Join-Path $env:APPDATA 'bancada-pro/bancada-pro.sqlite'
