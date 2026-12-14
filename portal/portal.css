@@ -93,3 +93,10 @@ footer { border-top: 1px solid var(--line); padding-block: 13px 18px; color: var
 #budget-addons legend { padding: 0 5px; font-size: 13px; font-weight: 700; }
 #budget-choices { display: grid; gap: 8px; }
 #budget-choices label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+
+.default-wordmark { position: relative; display: block; width: min(205px, 68vw); padding: 6px;
+  border-radius: 7px; background: #fff; }
+.default-wordmark img { width: 100%; display: block; }
+.default-wordmark::after { content: ''; position: absolute; inset: 6px; background: #e5b54f;
+  mask: url('/portal/logo-bancada.png') center / 100% 100% no-repeat; clip-path: inset(58% 0 0 26%); }
+.brand:has(.default-wordmark:not([hidden])) { flex-wrap: wrap; }

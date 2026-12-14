@@ -154,6 +154,7 @@ function showStoreBrand(brand) {
   if (brand?.logo) logo.src = `data:image/png;base64,${brand.logo}`;
   else logo.removeAttribute('src');
   elements['public-store-monogram'].hidden = !logo.hidden;
+  elements['public-store-brand-text'].hidden = logo.hidden && !brand?.name;
   elements['public-store-name'].textContent = brand?.name || 'Bancada Pro';
   elements['public-store-signature'].textContent = brand?.name ? 'Bancada Pro · Silva & CO. Systems' : 'Silva & CO. Systems';
 }

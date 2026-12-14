@@ -28,6 +28,10 @@ for (const [family, file] of [
   assets.set(`/${path}`, [path, 'font/woff2']);
 }
 
+for (const name of ['logo-bancada.png', 'arte-login.png']) {
+  assets.set(`/${name}`, [`ui/${name}`, 'image/png']);
+}
+
 for (const [target, source, type] of portalAssets) {
   assets.set(`/${target}`, [source, type]);
 }

@@ -46,13 +46,17 @@ function normalizeStoreLogo(bytes) {
   return image.resize({ [dimension]: Math.min(128, Math.max(width, height)), quality: 'best' }).toPNG().toString('base64');
 }
 
-function createWindow() {
+const applicationIcon = join(__dirname, 'ui', 'icone-bancada.png');
+
+function createWindow(splash) {
   const window = new BrowserWindow({
     width: 1320,
     height: 860,
     minWidth: 375,
     minHeight: 550,
     title: 'Bancada Pro',
+    icon: applicationIcon,
+    show: !splash,
     backgroundColor: '#F4F6F9',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
@@ -64,12 +68,26 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.removeMenu();
-  window.loadFile(join(__dirname, 'ui', 'index.html'));
+  const loaded = window.loadFile(join(__dirname, 'ui', 'index.html'));
+  if (splash) {
+    loaded.finally(() => {
+      if (!window.isDestroyed()) window.show();
+      if (!splash.isDestroyed()) splash.destroy();
+    }).catch(error => console.error('Falha ao abrir a janela do Bancada Pro:', error));
+  }
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
 app.whenReady().then(async () => {
+  const splash = new BrowserWindow({
+    width: 560, height: 310, frame: false, resizable: false, show: false,
+    icon: applicationIcon, backgroundColor: '#0D2C54',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  splash.once('ready-to-show', () => { if (!splash.isDestroyed()) splash.show(); });
+  void splash.loadFile(join(__dirname, 'ui', 'splash.html')).catch(() => {});
+
   const filename = join(app.getPath('userData'), 'bancada-pro.sqlite');
   const backups = localBackups(filename);
   let restoreResult = '';
@@ -429,7 +447,7 @@ app.whenReady().then(async () => {
     return true;
   });
 
-  createWindow();
+  createWindow(splash);
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) createWindow();
   });
