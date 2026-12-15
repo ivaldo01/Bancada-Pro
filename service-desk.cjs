@@ -9,7 +9,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 26;
+const schemaVersion = 27;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -113,6 +113,12 @@ function migrateServiceDesk(database) {
   if (!database.prepare('PRAGMA table_info(order_budgets)').all().some(column => column.name === 'accepted_addons')) {
     database.exec('ALTER TABLE order_budgets ADD COLUMN accepted_addons TEXT');
   }
+  if (!database.prepare('PRAGMA table_info(service_orders)').all().some(column => column.name === 'intake_mode')) {
+    database.exec("ALTER TABLE service_orders ADD COLUMN intake_mode TEXT CHECK (intake_mode IN ('service', 'quote'))");
+  }
+  if (!database.prepare('PRAGMA table_info(order_budgets)').all().some(column => column.name === 'supersedes')) {
+    database.exec('ALTER TABLE order_budgets ADD COLUMN supersedes TEXT');
+  }
   migrateWhatsApp(database);
   migrateInventory(database);
   migrateCardPayments(database);
@@ -190,7 +196,7 @@ function createServiceDesk(database) {
   `);
   const orderDetails = `
     SELECT orders.id, orders.reported_issue, orders.intake_notes, orders.checklist,
-           orders.status, orders.created_at, customers.name AS customer,
+           orders.status, orders.created_at, orders.intake_mode, customers.name AS customer,
            devices.category, devices.model, devices.imei, devices.serial,
            COALESCE(schedule.technician, '') AS technician, COALESCE(schedule.due_date, '') AS due_date
     FROM service_orders AS orders
@@ -199,6 +205,25 @@ function createServiceDesk(database) {
     LEFT JOIN order_schedule AS schedule ON schedule.order_id = orders.id
   `;
 
+  function insertCustomer(input) {
+    const { lastInsertRowid: id } = database.prepare('INSERT INTO customers (name, phone) VALUES (?, ?)').run(
+      field(input.name, 'o nome', 120, true), field(input.phone, 'o telefone', 40),
+    );
+    if (input.whatsappConsent === true) whatsapp.setConsent(id, true);
+    return id;
+  }
+
+  function insertDevice(input) {
+    const customerId = identifier(input.customerId);
+    if (!database.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId)) {
+      throw new Error('Selecione um cliente cadastrado.');
+    }
+    return database.prepare(`
+      INSERT INTO devices (customer_id, category, model, imei, serial) VALUES (?, ?, ?, ?, ?)
+    `).run(customerId, field(input.category, 'o tipo', 80, true), field(input.model, 'a marca e o modelo', 120, true),
+      field(input.imei, 'o IMEI', 40), field(input.serial, 'o número de série', 100)).lastInsertRowid;
+  }
+
   return {
     ...createInventory(database, { field, identifier, transaction }),
     ...createCardPayments(database, { field, identifier, transaction }),
@@ -206,11 +231,18 @@ function createServiceDesk(database) {
     ...createRepairKnowledge(database, { field, identifier, transaction }),
     dashboard: () => readDashboard(database),
 
-    saveBudget(id, items) {
-      if (!database.prepare('SELECT 1 FROM service_orders WHERE id = ?').get(identifier(id))) {
-        throw new Error('Ordem de serviço não encontrada.');
-      }
-      return budgets.save(id, items);
+    saveBudget(id, items, revision) {
+      const order = database.prepare('SELECT status, intake_mode FROM service_orders WHERE id = ?').get(identifier(id));
+      if (!order) throw new Error('Ordem de serviço não encontrada.');
+      const requiresApproval = Boolean(order.intake_mode || revision === true || budgets.get(id)?.supersedes);
+      if (requiresApproval && ['Entregue', 'Cancelada'].includes(order.status)) throw new Error('Reabra a OS antes de alterar o orçamento.');
+      return budgets.save(id, items, revision === true, () => {
+        if (requiresApproval && order.status !== 'Aguardando aprovação') {
+          database.prepare("UPDATE service_orders SET status = 'Aguardando aprovação' WHERE id = ?").run(id);
+          statusInsert.run(id, 'Aguardando aprovação');
+          if (order.status === 'Pronta') whatsapp.cancelPickupReminders(id);
+        }
+      });
     },
     whatsappHistory: id => whatsapp.history(identifier(id)),
 
@@ -231,13 +263,7 @@ function createServiceDesk(database) {
     },
 
     addCustomer(input) {
-      return transaction(database, () => {
-        const { lastInsertRowid } = database.prepare('INSERT INTO customers (name, phone) VALUES (?, ?)').run(
-          field(input.name, 'o nome', 120, true), field(input.phone, 'o telefone', 40),
-        );
-        if (input.whatsappConsent === true) whatsapp.setConsent(lastInsertRowid, true);
-        return lastInsertRowid;
-      });
+      return transaction(database, () => insertCustomer(input));
     },
 
     setWhatsAppConsent(id, enabled) {
@@ -245,20 +271,12 @@ function createServiceDesk(database) {
       transaction(database, () => whatsapp.setConsent(identifier(id), enabled));
     },
 
-    addDevice(input) {
-      const customerId = identifier(input.customerId);
-      if (!database.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId)) {
-        throw new Error('Selecione um cliente cadastrado.');
-      }
-      return database.prepare(`
-        INSERT INTO devices (customer_id, category, model, imei, serial) VALUES (?, ?, ?, ?, ?)
-      `).run(customerId, field(input.category, 'o tipo', 80, true), field(input.model, 'a marca e o modelo', 120, true),
-        field(input.imei, 'o IMEI', 40), field(input.serial, 'o número de série', 100)).lastInsertRowid;
-    },
+    addDevice: insertDevice,
 
     addOrder(input) {
-      const device = database.prepare('SELECT customer_id FROM devices WHERE id = ?').get(identifier(input.deviceId));
-      if (!device) throw new Error('Selecione um equipamento cadastrado.');
+      const mode = input.intakeMode ?? null;
+      if (mode !== null && !['service', 'quote'].includes(mode)) throw new Error('Selecione o tipo de atendimento.');
+      if (mode === 'service' && input.customerAuthorized !== true) throw new Error('Confirme a autorização do cliente.');
       const reportedIssue = field(input.reportedIssue, 'o defeito relatado', 2000, true);
       const intakeNotes = field(input.intakeNotes, 'as observações de entrada', 2000);
       if (!Array.isArray(input.checklist) || input.checklist.some(item => !checklist.includes(item))) {
@@ -273,12 +291,21 @@ function createServiceDesk(database) {
         return { type: photo.type, bytes };
       });
       return transaction(database, () => {
+        const customerId = input.newCustomer ? insertCustomer(input.newCustomer) : input.customerId;
+        const deviceId = input.newDevice ? insertDevice({ ...input.newDevice, customerId }) : identifier(input.deviceId);
+        const device = database.prepare('SELECT customer_id FROM devices WHERE id = ?').get(deviceId);
+        if (!device || (customerId !== undefined && device.customer_id !== customerId)) {
+          throw new Error('Selecione um equipamento deste cliente.');
+        }
+        const status = mode === 'quote' ? 'Em diagnóstico' : 'Recebida';
         const { lastInsertRowid: id } = database.prepare(`
-          INSERT INTO service_orders (customer_id, device_id, reported_issue, intake_notes, checklist, status, tracking_token)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(device.customer_id, input.deviceId, reportedIssue, intakeNotes,
-          JSON.stringify([...new Set(input.checklist)]), statuses[0], randomBytes(24).toString('base64url'));
-        whatsapp.enqueue(statusInsert.run(id, statuses[0]).lastInsertRowid);
+          INSERT INTO service_orders (customer_id, device_id, reported_issue, intake_notes, checklist, status, tracking_token, intake_mode)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(device.customer_id, deviceId, reportedIssue, intakeNotes,
+          JSON.stringify([...new Set(input.checklist)]), status, randomBytes(24).toString('base64url'), mode);
+        const received = statusInsert.run(id, 'Recebida').lastInsertRowid;
+        whatsapp.enqueue(received);
+        if (status !== 'Recebida') whatsapp.enqueue(statusInsert.run(id, status).lastInsertRowid);
         if (schedule.some(Boolean)) saveSchedule.run(id, ...schedule);
         for (const photo of photos) photoInsert.run(id, photo.type, photo.bytes);
         return id;
@@ -311,8 +338,13 @@ function createServiceDesk(database) {
     setStatus(id, status, answers = {}) {
       if (!statuses.includes(status)) throw new Error('Selecione um status válido.');
       return transaction(database, () => {
-        const current = database.prepare('SELECT status FROM service_orders WHERE id = ?').get(identifier(id));
+        const current = database.prepare('SELECT status, intake_mode FROM service_orders WHERE id = ?').get(identifier(id));
         if (!current) throw new Error('Ordem de serviço não encontrada.');
+        const budget = budgets.get(id);
+        if ((current.intake_mode === 'quote' || budget?.supersedes || (current.intake_mode === 'service' && budget))
+            && !budget?.approvedAt && ['Em reparo', 'Pronta', 'Entregue'].includes(status)) {
+          throw new Error('Aguarde a aprovação do orçamento pelo cliente.');
+        }
         const previousCheck = latestExitCheck.get(id)?.checks;
         const requiresCheck = releaseStatuses.includes(status);
         if (current.status === status && (!requiresCheck || previousCheck || status === 'Entregue')) return;

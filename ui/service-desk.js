@@ -134,10 +134,40 @@ function intakeSummary(savedItems) {
   </section>`;
 }
 
-function orderPage({ devices, orders, maxPhotos, maxPhotoSize }) {
-  const registration = devices.length ? form('Nova ordem de serviço', 'addOrder', `
-    <label class="full-width">Equipamento<select name="deviceId" required>${option('', 'Selecione o equipamento')}
-    ${devices.map(device => option(device.id, `${device.model} · ${device.customer}${device.serial || device.imei ? ` · ${device.serial || device.imei}` : ''}`)).join('')}</select></label>
+function orderPage({ customers, orders, maxPhotos, maxPhotoSize }) {
+  const registration = form('Nova ordem de serviço', 'addOrder', `
+    <label class="full-width">Cliente<select name="intakeCustomer" required>
+      ${customers.length ? option('', 'Selecione o cliente') : ''}
+      ${option('new', '+ Novo cliente', !customers.length)}
+      ${customers.map(customer => option(customer.id, customer.name)).join('')}
+    </select></label>
+    <fieldset class="full-width" data-intake-customer hidden disabled>
+      <legend>Novo cliente</legend>
+      <div class="form-grid">
+        <label>Nome<input name="customerName" maxlength="120" required></label>
+        <label>Telefone<input name="customerPhone" type="tel" maxlength="40"></label>
+        <label class="consent-choice"><input type="checkbox" name="whatsappConsent"> Cliente autorizou receber avisos pelo WhatsApp</label>
+      </div>
+    </fieldset>
+    <label class="full-width" data-saved-device>Equipamento do cliente<select name="deviceId"></select></label>
+    <fieldset class="full-width" data-intake-device>
+      <legend>Novo equipamento</legend>
+      <div class="form-grid">
+        <label>Tipo de aparelho<input name="category" maxlength="80" placeholder="Ex.: celular, notebook, console" required></label>
+        <label>Marca e modelo<input name="model" maxlength="120" required></label>
+        <label>IMEI (opcional)<input name="imei" maxlength="40"></label>
+        <label>Número de série (opcional)<input name="serial" maxlength="100"></label>
+      </div>
+    </fieldset>
+    <label class="full-width">Tipo de atendimento<select name="intakeMode" required>
+      ${option('', 'Selecione')}
+      ${option('service', 'Execução de serviço já autorizado')}
+      ${option('quote', 'Diagnóstico e orçamento')}
+    </select><small data-intake-help></small></label>
+    <fieldset class="full-width" data-intake-authorization hidden disabled>
+      <legend>Autorização</legend>
+      <label class="consent-choice"><input type="checkbox" name="customerAuthorized" required> O cliente já autorizou a execução do serviço descrito nesta OS.</label>
+    </fieldset>
     ${orderScheduleFields()}
     <label>Defeito relatado<textarea name="reportedIssue" required maxlength="2000" rows="3"></textarea></label>
     <label>Observações de entrada<textarea name="intakeNotes" maxlength="2000" rows="3"></textarea></label>
@@ -145,10 +175,7 @@ function orderPage({ devices, orders, maxPhotos, maxPhotoSize }) {
     <label class="full-width">Fotos de entrada<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Até ${maxPhotos} fotos em JPEG, PNG ou WebP, com ${maxPhotoSize / 1024 / 1024} MB por foto.</small>
     </label>
-  `, 'Abrir ordem de serviço') : `<section class="card desk-card"><h2>Nova ordem de serviço</h2>
-    <p>Cadastre o cliente e o equipamento para abrir a OS.</p><div class="publication-actions">
-    <a class="primary-button" href="#clientes">Cadastrar cliente</a>
-    <a class="primary-button" href="#equipamentos">Cadastrar equipamento</a></div></section>`;
+  `, 'Abrir ordem de serviço');
 
   return registration + form('Abrir OS pela etiqueta', 'findLabelOrder', `
     <label>QR da bancada ou número da OS<input name="labelCode" maxlength="32" autocomplete="off"
@@ -221,6 +248,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <dl class="receipt-fields">
         <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>
         <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
+        ${order.intake_mode ? `<div><dt>Tipo de atendimento</dt><dd>${order.intake_mode === 'service' ? 'Serviço autorizado na abertura' : 'Diagnóstico e orçamento'}</dd></div>` : ''}
         <div><dt>Previsão de entrega</dt><dd>${escapeHtml(displayDueDate(order.due_date))}</dd></div>
         <div><dt>Equipamento</dt><dd>${escapeHtml(order.category)} · ${escapeHtml(order.model)}</dd></div>
         <div><dt>IMEI / série</dt><dd class="code">${escapeHtml([order.imei, order.serial].filter(Boolean).join(' / ') || '—')}</dd></div>
@@ -540,11 +568,12 @@ function bindDeskActions(container, data, id, current) {
   bindOrderCardPayments(container, data, id, current);
   bindOrderWarranty(container, id, current);
   bindRepairKnowledge(container, id, current);
-  bindBudget(container, id, current);
+  bindBudget(container, id, current, data.budget);
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
     if (['staffHandoff', 'staffNotes'].includes(editor.dataset.action)) continue;
+    if (editor.dataset.action === 'addOrder') bindOrderIntake(editor, data.devices);
     const exit = editor.querySelector('.exit-fields');
     if (exit) {
       const status = editor.elements.namedItem('status');
@@ -594,6 +623,38 @@ function bindDeskActions(container, data, id, current) {
   });
 }
 
+function bindOrderIntake(editor, devices) {
+  const { intakeCustomer, intakeMode, deviceId } = editor.elements;
+  function show(selector, visible) {
+    const fieldset = editor.querySelector(selector);
+    fieldset.hidden = !visible;
+    fieldset.disabled = !visible;
+  }
+  function updateDevice() {
+    show('[data-intake-device]', deviceId.value === 'new');
+  }
+  function updateCustomer() {
+    const matches = devices.filter(device => device.customer_id === Number(intakeCustomer.value));
+    deviceId.innerHTML = option('new', '+ Digitar novo equipamento') + matches.map(device =>
+      option(device.id, [device.model, device.serial || device.imei].filter(Boolean).join(' · '))).join('');
+    editor.querySelector('[data-saved-device]').hidden = !matches.length;
+    show('[data-intake-customer]', intakeCustomer.value === 'new');
+    updateDevice();
+  }
+  function updateMode() {
+    show('[data-intake-authorization]', intakeMode.value === 'service');
+    editor.querySelector('[data-intake-help]').textContent = {
+      service: 'A OS entra na bancada com a autorização registrada.',
+      quote: 'A OS começa em diagnóstico. O orçamento será enviado ao cliente para aprovação.',
+    }[intakeMode.value] ?? '';
+  }
+  intakeCustomer.addEventListener('change', updateCustomer);
+  deviceId.addEventListener('change', updateDevice);
+  intakeMode.addEventListener('change', updateMode);
+  updateCustomer();
+  updateMode();
+}
+
 async function submitDesk(event, editor, data, id, current) {
   event.preventDefault();
   const button = editor.querySelector('button');
@@ -618,7 +679,17 @@ async function submitDesk(event, editor, data, id, current) {
         throw new Error('Confira o número e o tamanho das fotos.');
       }
       const photos = await Promise.all(files.map(async file => ({ type: file.type, bytes: await file.arrayBuffer() })));
-      result = await deskCall(action, { ...values, deviceId: Number(values.deviceId), checklist: formData.getAll('checklist'), photos });
+      const { intakeCustomer, customerName, customerPhone, deviceId, category, model, imei, serial } = values;
+      result = await deskCall(action, {
+        ...(intakeCustomer === 'new'
+          ? { newCustomer: { name: customerName, phone: customerPhone, whatsappConsent: formData.has('whatsappConsent') } }
+          : { customerId: Number(intakeCustomer) }),
+        ...(deviceId === 'new' ? { newDevice: { category, model, imei, serial } } : { deviceId: Number(deviceId) }),
+        intakeMode: values.intakeMode, customerAuthorized: formData.has('customerAuthorized'),
+        reportedIssue: values.reportedIssue, intakeNotes: values.intakeNotes,
+        technician: values.technician, dueDate: values.dueDate,
+        checklist: formData.getAll('checklist'), photos,
+      });
     } else if (action === 'setStatus') {
       const answers = Object.fromEntries(data.exitItems.map(([key]) => [key, formData.get(`exit-${key}`)]));
       await deskCall(action, id, values.status, answers);

@@ -33,7 +33,8 @@ function projectBudget(input) {
   const chosen = new Set(accepted);
   const totalCents = items.reduce((total, row, index) =>
     total + (!row.optional || chosen.has(index + 1) ? row.quantity * row.unitCents : 0), 0);
-  return { revision: input.revision, items, totalCents, approvedAt, ...(accepted.length ? { accepted } : {}) };
+  if (input.supersedes != null && (!validRevision(input.supersedes) || input.supersedes === input.revision)) return null;
+  return { revision: input.revision, items, totalCents, approvedAt, ...(input.supersedes ? { supersedes: input.supersedes } : {}), ...(accepted.length ? { accepted } : {}) };
 }
 
 function validAccepted(value) {
