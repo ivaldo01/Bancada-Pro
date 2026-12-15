@@ -21,22 +21,24 @@ function budgetSection(budget) {
   </details>`;
 }
 
-function budgetEditor(budget) {
-  if (budget?.approvedAt) return `
+function budgetEditor(budget, revise = false) {
+  if (budget?.approvedAt && !revise) return `
     <p class="budget-approved">Aprovado pelo link em ${dateTime.format(new Date(budget.approvedAt))}.</p>
     <ul class="budget-approved-items">${budget.items.map((item, index) =>
       `<li>${item.quantity} × ${escapeHtml(item.description)} · ${budgetCurrency.format(item.quantity * item.unitCents / 100)}
         ${item.optional ? (budget.accepted?.includes(index + 1) ? '· Adicional aceito' : '· Adicional não escolhido') : ''}</li>`).join('')}</ul>
     <p><strong>Total: ${budgetCurrency.format(budget.totalCents / 100)}</strong></p>
+    <button class="primary-button" type="button" data-revise-budget>Solicitar aprovação de alteração</button>
   `;
 
   return `<form data-budget-form>
+    ${revise ? '<p>Edite os itens e publique a nova versão para o cliente aprovar.</p>' : ''}
     <div data-budget-lines>${budget ? budget.items.map(budgetLine).join('') : budgetLine()}</div>
     <p><strong>Total do serviço sem adicionais <span data-budget-total>${budgetCurrency.format((budget?.totalCents ?? 0) / 100)}</span></strong></p>
     <div class="publication-actions">
       <button class="primary-button" type="button" data-add-item>Adicionar item</button>
-      <button class="primary-button" type="submit">Salvar orçamento</button>
-      <button class="primary-button" type="button" data-budget-sync>Consultar aprovação</button>
+      <button class="primary-button" type="submit">${revise ? 'Salvar alteração' : 'Salvar orçamento'}</button>
+      ${revise ? '<button class="stock-edit" type="button" data-cancel-revision>Cancelar edição</button>' : '<button class="primary-button" type="button" data-budget-sync>Consultar aprovação</button>'}
     </div>
     <p class="form-message" data-budget-message role="status"></p>
   </form>`;
@@ -56,11 +58,18 @@ function readBudgetRows(lines) {
   });
 }
 
-function bindBudget(container, id, current) {
+function bindBudget(container, id, current, budget) {
   const section = container.querySelector('[data-budget-content]');
   if (!section) return;
 
-  function bind() {
+  function show(value, revise = false) {
+    section.innerHTML = budgetEditor(value, revise);
+    bind(value, revise);
+  }
+
+  function bind(value, revise = false) {
+    section.querySelector('[data-revise-budget]')?.addEventListener('click', () => show(value, true));
+    section.querySelector('[data-cancel-revision]')?.addEventListener('click', () => show(value));
     const form = section.querySelector('form');
     if (!form) return;
     const lines = form.querySelector('[data-budget-lines]');
@@ -101,9 +110,10 @@ function bindBudget(container, id, current) {
         const result = await deskCall(action, id, ...args);
         if (!current()) return;
         if (result.budget?.approvedAt) {
-          section.innerHTML = budgetEditor(result.budget);
+          show(result.budget);
         } else {
-          message.textContent = action === 'saveBudget'
+          if (action === 'saveBudget' && revise) show(result);
+          section.querySelector('[data-budget-message]').textContent = action === 'saveBudget'
             ? 'Orçamento salvo. Atualize a publicação para disponibilizá-lo no portal.'
             : result.publishedBudget ? 'O orçamento publicado aguarda aprovação.' : 'Nenhum orçamento publicado.';
         }
@@ -123,10 +133,10 @@ function bindBudget(container, id, current) {
         message.textContent = 'Informe o valor unitário de cada item, por exemplo 125,50.';
         return;
       }
-      void work('saveBudget', items);
+      void work('saveBudget', items, revise);
     });
-    form.querySelector('[data-budget-sync]').addEventListener('click', () => { void work('refreshBudget'); });
+    form.querySelector('[data-budget-sync]')?.addEventListener('click', () => { void work('refreshBudget'); });
   }
 
-  bind();
+  bind(budget);
 }

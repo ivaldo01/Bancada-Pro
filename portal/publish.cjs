@@ -17,8 +17,16 @@ const publishUnlessRevoked = readCurrent + `
   if revoked then return 0 end
   local next = cjson.decode(ARGV[1])
   if approved then
-    if type(next.budget) ~= 'table' or next.budget.revision ~= budget.revision then return 2 end
-    next.budget = budget
+    if type(next.budget) ~= 'table' then return 2 end
+    if next.budget.revision == budget.revision then
+      next.budget = budget
+      if next.approvalWorkflow == true and next.status == 'Aguardando aprovação' and current.status == 'Em reparo' then
+        next.status = current.status
+        next.timeline = current.timeline
+      end
+    elseif next.budget.supersedes ~= budget.revision then
+      return 2
+    end
   end
   if current and current.questions then next.questions = current.questions end
   redis.call('SET', KEYS[1], cjson.encode(next))
@@ -50,6 +58,11 @@ const approveCurrentBudget = readCurrent + `
   end
   if current.status == 'Cancelada' or current.status == 'Entregue' then return 'changed' end
   budget.approvedAt = ARGV[2]
+  if current.approvalWorkflow == true and current.status == 'Aguardando aprovação' then
+    current.status = 'Em reparo'
+    if type(current.timeline) ~= 'table' then current.timeline = {} end
+    table.insert(current.timeline, { status = current.status, at = ARGV[2] })
+  end
   if #selected > 0 then budget.accepted = selected end
   redis.call('SET', KEYS[1], cjson.encode(current))
   return cjson.encode(budget)

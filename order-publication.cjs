@@ -121,7 +121,17 @@ function createOrderPublication(database, getOrder, client, encodePhoto, readBra
 
   function recordApproval(id, summary) {
     const approved = budgets.recordApproval(id, summary);
-    if (approved) whatsapp.enqueueApproval(id, approved);
+    if (!approved) return;
+    whatsapp.enqueueApproval(id, approved);
+    if (budgets.get(id)?.revision === approved.revision) {
+      const updated = database.prepare(`
+        UPDATE service_orders SET status = 'Em reparo'
+        WHERE id = ? AND status = 'Aguardando aprovação' AND (intake_mode IS NOT NULL OR ? = 1)
+      `).run(id, approved.supersedes ? 1 : 0);
+      if (updated.changes) {
+        database.prepare("INSERT INTO order_status_history (order_id, status) VALUES (?, 'Em reparo')").run(id);
+      }
+    }
   }
 
   function recordSyncedApproval(id, summary) {
@@ -185,6 +195,7 @@ function createOrderPublication(database, getOrder, client, encodePhoto, readBra
       orderCode: `OS-${String(order.id).padStart(6, '0')}`,
       device: order.model,
       status: order.status,
+      ...(order.intake_mode || order.budget?.supersedes ? { approvalWorkflow: true } : {}),
       receivedAt,
       dueDate: order.due_date,
       customerLabel: selection.includeName ? order.customer.split(/\s+/)[0] : '',

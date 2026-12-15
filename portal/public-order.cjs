@@ -65,6 +65,7 @@ function projectSnapshot(snapshot, now = Date.now()) {
     orderCode, device, status, receivedAt, timeline,
     ...(photos.length ? { photos } : {}),
     ...(budget ? { budget } : {}),
+    ...(snapshot.approvalWorkflow === true ? { approvalWorkflow: true } : {}),
     ...(brand ? { brand } : {}),
     ...(question?.text ? { question } : {}),
     customerLabel: publicText(snapshot.customerLabel, 100),
