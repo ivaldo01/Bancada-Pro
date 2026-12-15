@@ -29,6 +29,8 @@ function renderStaffLogin(current) {
       ${currentStoreBrand?.logo ? `<img class="store-logo" src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : '<span class="default-wordmark"><img src="logo-bancada.png" alt="Bancada Pro by Silva &amp; CO. Systems"></span>'}
       ${currentStoreBrand?.name || currentStoreBrand?.logo ? `<strong>${escapeHtml(currentStoreBrand.name || 'Bancada Pro')}</strong>
       ${currentStoreBrand.logo ? '<small>Bancada Pro · Silva &amp; CO. Systems</small>' : ''}` : ''}
+      <p>Ordens de serviço e reparos da sua assistência.</p>
+      <div class="login-workbench" aria-hidden="true"></div>
     </div>
     <form data-action="staffLogin">
       <h1>${setup ? 'Primeiro acesso' : 'Entrar'}</h1>

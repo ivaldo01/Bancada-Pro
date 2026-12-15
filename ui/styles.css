@@ -430,19 +430,27 @@ form label.consent-choice { display: flex; align-items: center; }
 .staff-signed-out .layout { display: block; background: #eaf0f7; }
 .staff-signed-out .sidebar, .staff-signed-out .topbar { display: none; }
 .staff-signed-out main { min-height: 100dvh; display: grid; place-items: center; }
-.login-card { width: min(100%, 780px); display: grid; grid-template-columns: .9fr 1.1fr; overflow: hidden;
-  background: white; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 20px 55px #0d2c5422; }
-.login-brand { padding: 36px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
-  gap: 12px; border-top: 4px solid var(--gold); background: var(--navy); color: #fff; overflow-wrap: anywhere; }
-.login-brand strong { font-size: 26px; }
-.login-brand small { color: #f0cc77; font-family: Cinzel, serif; }
-.login-card form { display: grid; gap: 14px; padding: 36px; }
+.login-card { width: min(100%, 940px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 390px);
+  align-items: center; gap: clamp(28px, 6vw, 86px); }
+.login-brand { display: grid; justify-items: start; gap: 12px; color: var(--navy); overflow-wrap: anywhere; }
+.login-brand strong { font-size: 29px; }
+.login-brand small { color: var(--navy); font-family: Cinzel, serif; }
+.login-brand p { margin: 0; max-width: 26ch; font-size: clamp(19px, 2.5vw, 25px); line-height: 1.35; }
+.login-brand .default-wordmark { max-width: 360px; background: transparent; padding: 0; }
+.login-brand .default-wordmark::after { inset: 0; }
+.login-workbench { width: 100%; max-width: 370px; height: 122px; border-radius: 12px;
+  background: var(--navy) url('arte-login.png') center 83% / cover no-repeat; }
+.login-card form { display: grid; gap: 14px; padding: clamp(20px, 4vw, 32px); background: #fff;
+  border: 1px solid var(--line); border-top: 4px solid var(--gold); border-radius: 16px; box-shadow: 0 16px 42px #0d2c541c; }
 .login-card h1 { margin: 0; font-size: 32px; }
 .login-card form p { margin: 0; color: var(--muted); }
-.login-card .primary-button { min-height: 42px; }
+.login-card form input:not([type=checkbox]) { min-height: 46px; }
+.login-card .primary-button { min-height: 46px; width: 100%; background: var(--navy); color: white; }
 @media (max-width: 650px) {
-  .login-card { grid-template-columns: 1fr; }
-  .login-brand, .login-card form { padding: 24px; }
+  .login-card { max-width: 420px; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .login-brand { justify-items: center; text-align: center; gap: 6px; }
+  .login-brand .default-wordmark { max-width: 265px; }
+  .login-workbench { display: none; }
 }
 
 .default-wordmark { position: relative; display: block; min-width: 0; width: 100%; max-width: 310px;
@@ -451,7 +459,6 @@ form label.consent-choice { display: flex; align-items: center; }
 .default-wordmark::after { content: ''; position: absolute; inset: 8px; background: #e5b54f;
   mask: url('logo-bancada.png') center / 100% 100% no-repeat; clip-path: inset(58% 0 0 26%); }
 .brand:has(.default-wordmark:not([hidden])) { flex-wrap: wrap; gap: 5px; }
-.login-brand { justify-content: flex-start; background: var(--navy) url('arte-login.png') center / cover no-repeat; }
 .startup-screen { margin: 0; min-height: 100dvh; display: grid; place-content: center; justify-items: center;
   gap: 16px; color: #fff; background: #0d2c54 url('arte-inicializacao.png') center / cover no-repeat; }
 .startup-screen .default-wordmark { width: min(310px, 76vw); }
