@@ -1,0 +1,52 @@
+name: Verificar pacote Windows publicado
+on:
+  push:
+    branches: [audit/windows-16827468631]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Bancada-Pro-Windows-x64
+          path: audit
+          github-token: ${{ github.token }}
+          run-id: 49429338199
+      - name: Conferir ZIP, código e inventário
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem audit -Filter '*.zip' | Select-Object -First 1
+          if ($null -eq $zip) { throw 'ZIP ausente.' }
+          $expected = ((Get-Content "$($zip.FullName).sha256") -split '\s+')[0]
+          $actual = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw 'SHA-256 divergente.' }
+          Write-Host "SHA-256 confirmado: $actual"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath audit/unpacked
+          $bundle = Get-ChildItem audit/unpacked -Directory | Select-Object -First 1
+          $app = Join-Path $bundle.FullName 'resources/app'
+          $files = Get-ChildItem $app -File
+          $files += Get-ChildItem "$app/ui","$app/portal" -File
+          foreach ($file in $files) {
+            $rel = [System.IO.Path]::GetRelativePath($app, $file.FullName)
+            if ((Get-FileHash $rel).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Arquivo divergente: $rel" }
+          }
+          Write-Host "Arquivos de código e recursos conferidos: $($files.Count)"
+          Get-ChildItem $bundle.FullName -Recurse -File | Where-Object Extension -in '.exe','.dll','.node','.ps1','.cmd','.bat','.vbs','.msi','.scr','.js' |
+            Where-Object { $_.FullName -notlike '*\resources\app\*' -or $_.Extension -ne '.js' } |
+            ForEach-Object { [System.IO.Path]::GetRelativePath($bundle.FullName,$_.FullName) }
+          Get-AuthenticodeSignature (Join-Path $bundle.FullName 'Bancada Pro.exe') | Select-Object Status | Format-List
+      - name: Examinar pacote com Microsoft Defender
+        shell: pwsh
+        run: |
+          $status = Get-MpComputerStatus
+          if (!$status.AntivirusEnabled) { throw 'Defender Antivirus está desativado no executor.' }
+          Write-Host "Assinaturas Defender: $($status.AntivirusSignatureVersion) de $($status.AntivirusSignatureLastUpdated)"
+          $platform = Get-ChildItem 'C:/ProgramData/Microsoft/Windows Defender/Platform' -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $scanner = Join-Path $platform.FullName 'MpCmdRun.exe'
+          & $scanner -Scan -ScanType 3 -File (Resolve-Path audit/unpacked).Path -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw "O Microsoft Defender retornou $LASTEXITCODE." }
