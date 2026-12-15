@@ -465,3 +465,53 @@ form label.consent-choice { display: flex; align-items: center; }
   gap: 16px; color: #fff; background: #0d2c54 url('arte-inicializacao.png') center / cover no-repeat; }
 .startup-screen .default-wordmark { width: min(310px, 76vw); }
 .startup-screen p { margin: 0; font-size: 13px; }
+
+.desk-feedback:empty, #receipt-message:empty { display: none; }
+.order-overview {
+  background: linear-gradient(115deg, #0d2c54, #173d68);
+  color: white;
+  border-top: 3px solid var(--gold);
+  border-radius: 16px;
+  padding: clamp(16px, 2.4vw, 30px);
+  margin-bottom: 16px;
+}
+.order-overview-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; flex-wrap: wrap; }
+.order-overview h1 { color: inherit; margin: 5px 0; font-size: clamp(24px, 3vw, 38px); overflow-wrap: anywhere; }
+.order-overview p { margin: 0; color: #e0e9f5; }
+.order-overview .order-reference { font-size: 13px; color: #f4cb72; font-weight: 700; }
+.order-status { background: #edf2f8; color: #173657; padding: 6px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; }
+.order-status-approval, .order-status-parts { background: #fbe7b2; color: #59400c; }
+.order-status-repair { background: #d8f2ff; color: #075570; }
+.order-status-ready { background: #daf4e6; color: #165638; }
+.order-overview-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0 0; }
+.order-overview-facts > div { border-top: 1px solid #ffffff40; padding-top: 10px; min-width: 0; }
+.order-overview-facts dt { color: #d4e2f2; font-size: 12px; }
+.order-overview-facts dd { margin: 4px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.order-overview-facts .sla-badge { display: inline-block; margin: 4px 0; }
+
+.receipt-header { display: flex; justify-content: space-between; gap: 14px; align-items: center; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 2px solid #d4af37; }
+.receipt-brand { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; overflow-wrap: anywhere; }
+.receipt-brand img { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; margin: 0; }
+.receipt-brand small { display: block; color: var(--muted); }
+#receipt .receipt-heading h2 { margin: 0 0 4px; }
+.receipt-heading .code { color: var(--muted); font-size: 13px; font-weight: 700; }
+.receipt-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
+.receipt-groups section { background: #f5f7fa; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+#receipt h3 { font-size: 15px; margin: 0 0 12px; }
+#receipt h4 { font-size: 12px; margin: 14px 0 6px; }
+#receipt dl { margin: 0; }
+.receipt-entry { border-top: 1px solid var(--line); padding-top: 14px; }
+.receipt-checks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.receipt-checks li { border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 12px; break-inside: avoid; }
+.intake-review summary { cursor: pointer; font-weight: 750; }
+.intake-review summary span { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
+
+.order-overview-compact .order-overview-facts, .kanban-panel-body .receipt-groups { grid-template-columns: 1fr; }
+@media (max-width: 760px) {
+  .order-overview-facts, .receipt-groups { grid-template-columns: 1fr; }
+}
+@media print {
+  #receipt .receipt-groups, #receipt .receipt-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #receipt .receipt-groups section { background: white; break-inside: avoid; }
+  #receipt h3, #receipt h4 { break-after: avoid; }
+}
