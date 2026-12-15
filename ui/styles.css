@@ -429,28 +429,29 @@ form label.consent-choice { display: flex; align-items: center; }
 
 .staff-signed-out .layout { display: block; background: #eaf0f7; }
 .staff-signed-out .sidebar, .staff-signed-out .topbar { display: none; }
-.staff-signed-out main { min-height: 100dvh; display: grid; place-items: center; }
-.login-card { width: min(100%, 940px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 390px);
-  align-items: center; gap: clamp(28px, 6vw, 86px); }
-.login-brand { display: grid; justify-items: start; gap: 12px; color: var(--navy); overflow-wrap: anywhere; }
+.staff-signed-out main { max-width: none; min-height: 100dvh; padding: clamp(12px, 2vw, 28px);
+  display: grid; place-items: stretch; }
+.login-card { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  align-items: center; gap: clamp(24px, 5vw, 80px); }
+.login-brand { align-self: stretch; display: grid; align-content: start; justify-items: start;
+  gap: 12px; padding: clamp(24px, 4vw, 62px); color: white; border-radius: 18px;
+  background: var(--navy) url('arte-login.png') center bottom / cover no-repeat; overflow-wrap: anywhere; }
 .login-brand strong { font-size: 29px; }
-.login-brand small { color: var(--navy); font-family: Cinzel, serif; }
+.login-brand small { color: #f0cc77; font-family: Cinzel, serif; }
 .login-brand p { margin: 0; max-width: 26ch; font-size: clamp(19px, 2.5vw, 25px); line-height: 1.35; }
-.login-brand .default-wordmark { max-width: 360px; background: transparent; padding: 0; }
-.login-brand .default-wordmark::after { inset: 0; }
-.login-workbench { width: 100%; max-width: 370px; height: 122px; border-radius: 12px;
-  background: var(--navy) url('arte-login.png') center 83% / cover no-repeat; }
-.login-card form { display: grid; gap: 14px; padding: clamp(20px, 4vw, 32px); background: #fff;
+.login-card form { justify-self: center; width: min(100%, 410px);
+  display: grid; gap: 14px; padding: clamp(20px, 4vw, 32px); background: #fff;
   border: 1px solid var(--line); border-top: 4px solid var(--gold); border-radius: 16px; box-shadow: 0 16px 42px #0d2c541c; }
 .login-card h1 { margin: 0; font-size: 32px; }
 .login-card form p { margin: 0; color: var(--muted); }
 .login-card form input:not([type=checkbox]) { min-height: 46px; }
 .login-card .primary-button { min-height: 46px; width: 100%; background: var(--navy); color: white; }
 @media (max-width: 650px) {
-  .login-card { max-width: 420px; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .login-brand { justify-items: center; text-align: center; gap: 6px; }
-  .login-brand .default-wordmark { max-width: 265px; }
-  .login-workbench { display: none; }
+  .staff-signed-out main { place-items: start center; }
+  .login-card { width: min(100%, 420px); grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .login-brand { min-height: 220px; padding: 18px; }
+  .login-brand .default-wordmark { max-width: 235px; }
+  .login-brand p { font-size: 16px; }
 }
 
 .default-wordmark { position: relative; display: block; min-width: 0; width: 100%; max-width: 310px;

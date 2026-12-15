@@ -30,7 +30,6 @@ function renderStaffLogin(current) {
       ${currentStoreBrand?.name || currentStoreBrand?.logo ? `<strong>${escapeHtml(currentStoreBrand.name || 'Bancada Pro')}</strong>
       ${currentStoreBrand.logo ? '<small>Bancada Pro · Silva &amp; CO. Systems</small>' : ''}` : ''}
       <p>Ordens de serviço e reparos da sua assistência.</p>
-      <div class="login-workbench" aria-hidden="true"></div>
     </div>
     <form data-action="staffLogin">
       <h1>${setup ? 'Primeiro acesso' : 'Entrar'}</h1>
