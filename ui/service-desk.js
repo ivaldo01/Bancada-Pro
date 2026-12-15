@@ -114,8 +114,8 @@ function intakeSummary(savedItems) {
   const selected = new Set(savedItems);
   const known = new Set(intakeGroups.flatMap(group => group.items.map(item => item.value)));
   const extra = savedItems.filter(value => !known.has(value));
-  return `<section class="card desk-card intake-checklist">
-    <h2>Checklist de entrada</h2>
+  return `<details class="card desk-card intake-checklist intake-review">
+    <summary>Checklist de entrada <span>${savedItems.length} itens marcados</span></summary>
     ${intakeGroups.map(group => `
       <h3>${escapeHtml(group.label)}</h3>
       <ul class="intake-grid">
@@ -131,7 +131,7 @@ function intakeSummary(savedItems) {
         }).join('')}
       </ul>`).join('')}
     ${extra.length ? `<p>Outros registros: ${escapeHtml(extra.join(' · '))}</p>` : ''}
-  </section>`;
+  </details>`;
 }
 
 function orderPage({ customers, orders, maxPhotos, maxPhotoSize }) {
@@ -225,6 +225,24 @@ function pickupAttempts(row) {
   }).join(' | ') || '—';
 }
 
+function orderOverview(order, inBoard) {
+  const sla = slaLabel(order, localDateKey(new Date()));
+  const status = kanbanLabels[order.status] ?? order.status;
+  return `<section class="order-overview${inBoard ? ' order-overview-compact' : ''}" aria-label="Resumo da ordem">
+    <div class="order-overview-heading">
+      ${inBoard ? '' : `<div><p class="order-reference">Ordem de serviço <span class="code">${orderCode(order.id)}</span></p>
+        <h1>${escapeHtml(order.model)}</h1><p>${escapeHtml(order.category)}</p></div>`}
+      <span class="order-status order-status-${kanbanTones[order.status] ?? 'received'}">${escapeHtml(status)}</span>
+    </div>
+    <dl class="order-overview-facts">
+      <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
+      <div><dt>Técnico responsável</dt><dd>${escapeHtml(order.technician || 'Sem técnico atribuído')}</dd></div>
+      <div><dt>Previsão de entrega</dt><dd>${order.due_date ? escapeHtml(displayDueDate(order.due_date)) : 'Sem previsão'}
+        ${order.due_date && !['complete', 'neutral'].includes(sla.tone) ? `<span class="sla-badge sla-${sla.tone}">${escapeHtml(sla.text)}</span>` : ''}</dd></div>
+    </dl>
+  </section>`;
+}
+
 function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   const photos = order.photos.map(({ id, mime_type: type, bytes }, index) => {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
@@ -233,6 +251,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
   }).join('');
 
   return `
+    ${orderOverview(order, inBoard)}
     ${readOnly || staffRole() === 'tecnico' ? '' : `<div class="desk-actions">${inBoard
       ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
@@ -240,23 +259,43 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <button class="stock-edit" type="button" data-order-label="print">Imprimir etiqueta</button>
       <button class="stock-edit" type="button" data-order-label="pdf">Salvar etiqueta em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
-    ${intakeSummary(order.checklist)}
-    <article class="card desk-card" id="receipt">
-      <p class="receipt-brand">${currentStoreBrand?.logo ? `<img src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : ''}
-        <strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong> · ${currentStoreBrand?.name ? 'Bancada Pro · ' : ''}Silva &amp; CO. Systems</p>
-      <h2>Comprovante de entrada <span class="code">${orderCode(order.id)}</span></h2>
-      <dl class="receipt-fields">
-        <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>
-        <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
-        ${order.intake_mode ? `<div><dt>Tipo de atendimento</dt><dd>${order.intake_mode === 'service' ? 'Serviço autorizado na abertura' : 'Diagnóstico e orçamento'}</dd></div>` : ''}
-        <div><dt>Previsão de entrega</dt><dd>${escapeHtml(displayDueDate(order.due_date))}</dd></div>
-        <div><dt>Equipamento</dt><dd>${escapeHtml(order.category)} · ${escapeHtml(order.model)}</dd></div>
-        <div><dt>IMEI / série</dt><dd class="code">${escapeHtml([order.imei, order.serial].filter(Boolean).join(' / ') || '—')}</dd></div>
-        <div class="full-width"><dt>Defeito relatado</dt><dd>${escapeHtml(order.reported_issue)}</dd></div>
-        <div class="full-width"><dt>Observações de entrada</dt><dd>${escapeHtml(order.intake_notes || '—')}</dd></div>
-        <div class="full-width"><dt>Checklist de entrada</dt><dd>${escapeHtml(order.checklist.join(' · ') || 'Nenhum item marcado')}</dd></div>
-      </dl>
+    <article class="card desk-card" id="receipt" aria-labelledby="receipt-title">
+      <header class="receipt-header">
+        <div class="receipt-brand">
+          ${currentStoreBrand?.logo ? `<img src="data:image/png;base64,${escapeHtml(currentStoreBrand.logo)}" alt="">` : ''}
+          <div><strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong>
+            <small>${currentStoreBrand?.name ? 'Bancada Pro · ' : ''}Silva &amp; CO. Systems</small></div>
+        </div>
+        <div class="receipt-heading"><h2 id="receipt-title">Comprovante de entrada</h2><span class="code">${orderCode(order.id)}</span></div>
+      </header>
+      <div class="receipt-groups">
+        <section><h3>Dados do atendimento</h3>
+          <dl class="receipt-fields">
+            <div><dt>Cliente</dt><dd>${escapeHtml(order.customer)}</dd></div>
+            <div><dt>Entrada</dt><dd>${dateTime.format(new Date(order.created_at))}</dd></div>
+            ${order.intake_mode ? `<div><dt>Tipo de atendimento</dt><dd>${order.intake_mode === 'service' ? 'Serviço autorizado na abertura' : 'Diagnóstico e orçamento'}</dd></div>` : ''}
+            <div><dt>Previsão de entrega</dt><dd>${escapeHtml(displayDueDate(order.due_date))}</dd></div>
+          </dl>
+        </section>
+        <section><h3>Identificação do equipamento</h3>
+          <dl class="receipt-fields">
+            <div><dt>Tipo</dt><dd>${escapeHtml(order.category)}</dd></div>
+            <div><dt>Marca e modelo</dt><dd>${escapeHtml(order.model)}</dd></div>
+            ${order.imei ? `<div><dt>IMEI</dt><dd class="code">${escapeHtml(order.imei)}</dd></div>` : ''}
+            ${order.serial ? `<div><dt>Número de série</dt><dd class="code">${escapeHtml(order.serial)}</dd></div>` : ''}
+          </dl>
+        </section>
+      </div>
+      <section class="receipt-entry"><h3>Condição na entrada</h3>
+        <dl class="receipt-fields">
+          <div><dt>Defeito relatado</dt><dd>${escapeHtml(order.reported_issue)}</dd></div>
+          <div><dt>Observações de entrada</dt><dd>${escapeHtml(order.intake_notes || 'Nenhuma observação registrada.')}</dd></div>
+        </dl>
+        <h4>Itens marcados no checklist</h4>
+        ${order.checklist.length ? `<ul class="receipt-checks">${order.checklist.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>Nenhum item marcado.</p>'}
+      </section>
     </article>
+    ${intakeSummary(order.checklist)}
     ${readOnly || staffRole() === 'tecnico' ? '' : form('Técnico e prazo', 'updateSchedule', orderScheduleFields(order), 'Salvar técnico e prazo')}
     ${readOnly || staffRole() === 'balcao' ? '' : form('Status da ordem', 'setStatus', `
       <label class="full-width">Status atual<select name="status" required>
@@ -316,7 +355,7 @@ async function renderDesk(route, id, current, feedback) {
     const data = id ? await deskCall('getOrder', id) : await deskCall('list');
     if (!routeIsCurrent()) return;
     const pages = { clientes: customerPage, equipamentos: devicePage, ordens: orderPage };
-    content.innerHTML = `<h1>${id ? orderCode(id) : deskTitles[route]}</h1>
+    content.innerHTML = `${id ? '' : `<h1>${deskTitles[route]}</h1>`}
       <p class="desk-feedback" role="status">${escapeHtml(feedback || '')}</p>
       ${id ? detailPage(data) : pages[route](data)}`;
 
