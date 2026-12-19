@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('bancada', {
   staffSetup: input => ipcRenderer.invoke('staff:setup', input),
   staffLogin: input => ipcRenderer.invoke('staff:login', input),
   staffLogout: () => ipcRenderer.invoke('staff:logout'),
+  staffResetPassword: input => ipcRenderer.invoke('staff:resetPassword', input),
+  staffSetActive: input => ipcRenderer.invoke('staff:setActive', input),
   staffDirectory: () => ipcRenderer.invoke('staff:directory'),
   staffTechnicians: () => ipcRenderer.invoke('staff:technicians'),
   staffHandoff: (id, destination) => ipcRenderer.invoke('staff:handoff', id, destination),

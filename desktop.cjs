@@ -118,7 +118,7 @@ app.whenReady().then(async () => {
       return operation(event, ...args);
     });
   }
-  for (const [action, method] of [['status','status'], ['setup','setup'], ['login','login'], ['logout','logout'], ['add','add'], ['directory','directory'], ['technicians','technicians'], ['handoff','handoff'], ['notes','notes']]) {
+  for (const [action, method] of [['status','status'], ['setup','setup'], ['login','login'], ['logout','logout'], ['add','add'], ['directory','directory'], ['resetPassword','resetPassword'], ['setActive','setActive'], ['technicians','technicians'], ['handoff','handoff'], ['notes','notes']]) {
     ipcMain.handle(`staff:${action}`, (event, ...args) => {
       if (!staff) return { error: 'Banco de dados indisponível.' };
       const id = event.sender.id;

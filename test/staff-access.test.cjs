@@ -82,3 +82,29 @@ test('permite assumir OS livre e repassá-la apenas pelo atual responsável', t 
   assert.equal(staff.assignmentInput(1, id, { technician: 'ana' }).technician, 'ana');
   assert.throws(() => staff.assignmentInput(4, null, { technician: 'gestora' }), /técnico cadastrado/);
 });
+
+test('administração redefine senhas, encerra sessões e controla contas ativas', t => {
+  const db = openStorage(':memory:');
+  t.after(() => db.close());
+  const staff = createStaffAccess(db);
+  staff.setup(1, { username: 'gestora', password: '1234' });
+  staff.add(1, { username: 'ana', password: '4321', role: 'tecnico' });
+  staff.login(2, { username: 'ana', password: '4321' });
+  assert.throws(() => staff.resetPassword(2, { username: 'gestora', password: '5678' }), /restrito/);
+  assert.throws(() => staff.setActive(1, { username: 'gestora', active: false }), /conta que está usando/);
+
+  staff.resetPassword(1, { username: 'ana', password: '9876' });
+  assert.equal(staff.status(2).user, null);
+  assert.throws(() => staff.login(2, { username: 'ana', password: '4321' }), /inválidos/);
+  assert.equal(staff.login(2, { username: 'ana', password: '9876' }).user.username, 'ana');
+
+  staff.setActive(1, { username: 'ana', active: false });
+  assert.equal(staff.can(2, 'list', []), false);
+  assert.equal(staff.directory(1).find(account => account.username === 'ana').active, 0);
+  assert.deepEqual(staff.technicians(1), []);
+  assert.throws(() => staff.assignmentInput(1, null, { technician: 'ana' }), /técnico cadastrado/);
+  assert.throws(() => staff.login(2, { username: 'ana', password: '9876' }), /inválidos/);
+
+  staff.setActive(1, { username: 'ana', active: true });
+  assert.equal(staff.login(2, { username: 'ana', password: '9876' }).user.username, 'ana');
+});

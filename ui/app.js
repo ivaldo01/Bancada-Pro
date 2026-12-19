@@ -63,20 +63,38 @@ async function bindStaffManagement(current) {
     <label>Usuário<input name="username" maxlength="40" autocomplete="off" required></label>
     <label>Senha inicial<input name="password" type="password" maxlength="128" minlength="4" autocomplete="new-password" required></label>
     <label>Perfil<select name="role">${Object.entries(roleLabel).map(([role, label]) => option(role, label)).join('')}</select></label>
-  `, 'Cadastrar usuário');
+  `, 'Cadastrar usuário') + form('Redefinir senha', 'staffResetPassword', `
+    <label>Usuário<select name="username" data-staff-options required></select></label>
+    <label>Nova senha<input name="password" type="password" maxlength="128" minlength="4" autocomplete="new-password" required></label>
+  `, 'Redefinir senha') + form('Acesso da equipe', 'staffSetActive', `
+    <label>Usuário<select name="username" data-staff-options required></select></label>
+    <label>Situação<select name="active" required>
+      ${option('', 'Selecione')}${option('no', 'Desativar conta')}${option('yes', 'Reativar conta')}
+    </select></label>
+  `, 'Salvar situação');
   async function paintDirectory() {
     const rows = await deskCall('staffDirectory');
     if (!current()) return;
     target.querySelector('[data-staff-directory]').innerHTML = table('Equipe cadastrada', rows, [
       ['Usuário', row => escapeHtml(row.username)],
       ['Perfil', row => roleLabel[row.role]],
+      ['Situação', row => row.active ? 'Ativa' : 'Desativada'],
     ], 'Nenhum funcionário cadastrado.');
+    for (const select of target.querySelectorAll('[data-staff-options]')) {
+      const selected = select.value;
+      select.innerHTML = option('', 'Selecione') + rows.map(row => option(row.username, row.username, row.username === selected)).join('');
+    }
   }
-  const editor = target.querySelector('form');
   bindInventoryForms(target, async (action, input) => {
-    const account = await deskCall(action, input);
+    const editor = target.querySelector(`form[data-action="${action}"]`);
+    if (action === 'staffSetActive') input.active = input.active === 'yes';
+    await deskCall(action, input);
     editor.reset();
-    editor.querySelector('.form-message').textContent = 'Usuário cadastrado: ' + account.username;
+    editor.querySelector('.form-message').textContent = {
+      staffAdd: 'Usuário cadastrado.',
+      staffResetPassword: 'Senha redefinida.',
+      staffSetActive: input.active ? 'Conta reativada.' : 'Conta desativada.',
+    }[action];
     await paintDirectory();
   });
   try { await paintDirectory(); } catch (error) {
