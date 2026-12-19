@@ -435,6 +435,15 @@ app.whenReady().then(async () => {
     }
   });
 
+  function printA4(contents) {
+    return new Promise((resolve, reject) => {
+      contents.print({ silent: false, pageSize: 'A4' }, (success, reason) => {
+        if (success || reason === 'Print job canceled') resolve(success);
+        else reject(new Error('Não foi possível imprimir. Confira a impressora ou salve o documento em PDF.'));
+      });
+    });
+  }
+
   handle('desk:outputPickupReceipt', async (event, id, action) => {
     if (!desk) return { error: 'Banco de dados local indisponível.' };
     if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
@@ -463,13 +472,7 @@ app.whenReady().then(async () => {
         await writeFile(destination, pdf);
         return { value: true };
       }
-      const printed = await new Promise((resolve, reject) => {
-        receiptWindow.webContents.print({ silent: false, pageSize: 'A4' }, (success, reason) => {
-          if (success || reason === 'Print job canceled') resolve(success);
-          else reject(new Error('Não foi possível imprimir. Confira a impressora ou salve o termo em PDF.'));
-        });
-      });
-      return { value: printed };
+      return { value: await printA4(receiptWindow.webContents) };
     } catch (error) {
       return { error: error.code ? 'Não foi possível gerar o termo de retirada.' : error.message };
     } finally {
@@ -477,17 +480,24 @@ app.whenReady().then(async () => {
     }
   });
 
-  handle('desk:saveReceipt', async (event, id) => {
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Ordem inválida.');
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      title: 'Salvar comprovante da OS',
-      defaultPath: `OS-${String(id).padStart(6, '0')}.pdf`,
-      filters: [{ name: 'PDF', extensions: ['pdf'] }],
-    });
-    if (canceled || !filePath) return false;
-    await writeFile(filePath, await event.sender.printToPDF({ pageSize: 'A4' }));
-    return true;
+  handle('desk:saveReceipt', async (event, id, action = 'pdf') => {
+    if (!desk) return { error: 'Banco de dados local indisponível.' };
+    if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
+    try {
+      desk.getOrder(id);
+      if (action === 'print') return { value: await printA4(event.sender) };
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const { canceled, filePath } = await dialog.showSaveDialog(window, {
+        title: 'Salvar guia de entrada da OS',
+        defaultPath: `${labelCode(id)}-guia-de-entrada.pdf`,
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+      if (canceled || !filePath) return { value: false };
+      await writeFile(filePath, await event.sender.printToPDF({ pageSize: 'A4' }));
+      return { value: true };
+    } catch (error) {
+      return { error: error.code ? 'Não foi possível gerar a guia de entrada.' : error.message };
+    }
   });
 
   createWindow(splash);

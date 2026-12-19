@@ -277,7 +277,8 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly || staffRole() === 'tecnico' ? '' : `<div class="desk-actions">${inBoard
       ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
-      <button class="primary-button" type="button" data-receipt>Salvar comprovante em PDF</button>
+      <button class="primary-button" type="button" data-receipt="print">Imprimir guia de entrada</button>
+      <button class="stock-edit" type="button" data-receipt="pdf">Salvar guia em PDF</button>
       <button class="stock-edit" type="button" data-order-label="print">Imprimir etiqueta</button>
       <button class="stock-edit" type="button" data-order-label="pdf">Salvar etiqueta em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
@@ -289,7 +290,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
           <div><strong>${escapeHtml(currentStoreBrand?.name || 'Bancada Pro')}</strong>
             <small>${currentStoreBrand?.name ? 'Bancada Pro · ' : ''}Silva &amp; CO. Systems</small></div>
         </div>
-        <div class="receipt-heading"><h2 id="receipt-title">Comprovante de entrada</h2><span class="code">${orderCode(order.id)}</span></div>
+        <div class="receipt-heading"><h2 id="receipt-title">Guia de entrada da OS</h2><span class="code">${orderCode(order.id)}</span></div>
       </header>
       <div class="receipt-groups">
         <section><h3>Dados do atendimento</h3>
@@ -316,6 +317,11 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
         </dl>
         <h4>Itens marcados no checklist</h4>
         ${order.checklist.length ? `<ul class="receipt-checks">${order.checklist.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>Nenhum item marcado.</p>'}
+      </section>
+      <section class="receipt-signature">
+        <p>Confirmo a entrega do equipamento à assistência nas condições registradas nesta guia.</p>
+        <p class="receipt-signature-line">Assinatura do cliente ou responsável pela entrega</p>
+        <p><strong>Guarde esta guia e apresente-a no balcão ao retirar o equipamento.</strong></p>
       </section>
     </article>
     ${intakeSummary(order.checklist)}
@@ -686,21 +692,24 @@ function bindDeskActions(container, data, id, current) {
       }
     });
   }
-  const receipt = container.querySelector('[data-receipt]');
-  if (!receipt) return;
-
-  receipt.addEventListener('click', async () => {
-    const message = container.querySelector('#receipt-message');
-    receipt.disabled = true;
-    message.textContent = '';
-    try {
-      if (await window.bancada.saveReceipt(id)) message.textContent = 'Comprovante salvo.';
-    } catch {
-      message.textContent = 'Não foi possível salvar o comprovante.';
-    } finally {
-      receipt.disabled = false;
-    }
-  });
+  const receiptButtons = [...container.querySelectorAll('[data-receipt]')];
+  for (const button of receiptButtons) {
+    button.addEventListener('click', async () => {
+      const message = container.querySelector('#receipt-message');
+      const action = button.dataset.receipt;
+      receiptButtons.forEach(control => { control.disabled = true; });
+      message.textContent = '';
+      try {
+        if (await deskCall('saveReceipt', id, action) && current()) {
+          message.textContent = action === 'print' ? 'Guia enviada à impressora.' : 'Guia salva.';
+        }
+      } catch (error) {
+        if (current()) message.textContent = error.message;
+      } finally {
+        receiptButtons.forEach(control => { control.disabled = false; });
+      }
+    });
+  }
 }
 
 function bindOrderIntake(editor, devices) {
@@ -792,7 +801,7 @@ async function submitDesk(event, editor, data, id, current) {
       return;
     }
     if (action === 'addOrder') {
-      deskFeedback = 'Ordem de serviço aberta.';
+      deskFeedback = 'Ordem de serviço aberta. A guia de entrada está disponível para impressão.';
       location.hash = `ordens/${result}`;
     } else {
       deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: values.status === 'Entregue' ? 'Retirada registrada. A OS foi marcada como entregue.' : 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.', setWhatsAppConsent: 'Preferência de WhatsApp salva.' }[action];
