@@ -277,6 +277,12 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly || staffRole() === 'tecnico' ? '' : `<div class="desk-actions">${inBoard
       ? `<a class="text-link" href="#ordens/${order.id}">Abrir ficha da OS</a>`
       : '<a class="text-link" href="#ordens">← Ordens de serviço</a>'}
+      <label class="receipt-format">Formato da guia
+        <select data-receipt-format>
+          <option value="compact">Compacta · bobina de 80 mm</option>
+          <option value="a4">Completa · A4</option>
+        </select>
+      </label>
       <button class="primary-button" type="button" data-receipt="print">Imprimir guia de entrada</button>
       <button class="stock-edit" type="button" data-receipt="pdf">Salvar guia em PDF</button>
       <button class="stock-edit" type="button" data-order-label="print">Imprimir etiqueta</button>
@@ -700,7 +706,7 @@ function bindDeskActions(container, data, id, current) {
       receiptButtons.forEach(control => { control.disabled = true; });
       message.textContent = '';
       try {
-        if (await deskCall('saveReceipt', id, action) && current()) {
+        if (await deskCall('saveReceipt', id, action, container.querySelector('[data-receipt-format]').value) && current()) {
           message.textContent = action === 'print' ? 'Guia enviada à impressora.' : 'Guia salva.';
         }
       } catch (error) {

@@ -13,6 +13,7 @@ const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 const { createStationLicense } = require('./station-license.cjs');
 const { labelSize, labelCode, readLabelOrderId, renderOrderLabel } = require('./order-label.cjs');
+const { compactGuideSize, renderCompactIntakeGuide } = require('./compact-intake-guide.cjs');
 const { renderPickupReceipt } = require('./pickup-receipt.cjs');
 const { localBackups } = require('./local-backup.cjs');
 
@@ -435,9 +436,9 @@ app.whenReady().then(async () => {
     }
   });
 
-  function printA4(contents) {
+  function printDocument(contents, pageSize = 'A4') {
     return new Promise((resolve, reject) => {
-      contents.print({ silent: false, pageSize: 'A4' }, (success, reason) => {
+      contents.print({ silent: false, pageSize }, (success, reason) => {
         if (success || reason === 'Print job canceled') resolve(success);
         else reject(new Error('Não foi possível imprimir. Confira a impressora ou salve o documento em PDF.'));
       });
@@ -472,7 +473,7 @@ app.whenReady().then(async () => {
         await writeFile(destination, pdf);
         return { value: true };
       }
-      return { value: await printA4(receiptWindow.webContents) };
+      return { value: await printDocument(receiptWindow.webContents) };
     } catch (error) {
       return { error: error.code ? 'Não foi possível gerar o termo de retirada.' : error.message };
     } finally {
@@ -480,23 +481,43 @@ app.whenReady().then(async () => {
     }
   });
 
-  handle('desk:saveReceipt', async (event, id, action = 'pdf') => {
+  handle('desk:saveReceipt', async (event, id, action = 'pdf', format = 'a4') => {
     if (!desk) return { error: 'Banco de dados local indisponível.' };
     if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
+    if (!['compact', 'a4'].includes(format)) return { error: 'Formato inválido.' };
+    const compact = format === 'compact';
+    let guideWindow;
     try {
-      desk.getOrder(id);
-      if (action === 'print') return { value: await printA4(event.sender) };
-      const window = BrowserWindow.fromWebContents(event.sender);
-      const { canceled, filePath } = await dialog.showSaveDialog(window, {
-        title: 'Salvar guia de entrada da OS',
-        defaultPath: `${labelCode(id)}-guia-de-entrada.pdf`,
-        filters: [{ name: 'PDF', extensions: ['pdf'] }],
-      });
-      if (canceled || !filePath) return { value: false };
-      await writeFile(filePath, await event.sender.printToPDF({ pageSize: 'A4' }));
+      const order = desk.getOrder(id);
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      let destination;
+      if (action === 'pdf') {
+        const result = await dialog.showSaveDialog(parent, {
+          title: 'Salvar guia de entrada da OS',
+          defaultPath: `${labelCode(id)}-guia-de-entrada${compact ? '-80mm' : ''}.pdf`,
+          filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        });
+        if (result.canceled || !result.filePath) return { value: false };
+        destination = result.filePath;
+      }
+
+      if (compact) {
+        const markup = renderCompactIntakeGuide(order, storeBrand?.get());
+        guideWindow = new BrowserWindow({
+          show: false, parent, title: 'Guia de entrada compacta',
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+        });
+        await guideWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(markup));
+      }
+      const contents = guideWindow?.webContents ?? event.sender;
+      if (action === 'print') return { value: await printDocument(contents, compact ? compactGuideSize : 'A4') };
+      const pdf = await contents.printToPDF(compact ? { preferCSSPageSize: true } : { pageSize: 'A4' });
+      await writeFile(destination, pdf);
       return { value: true };
     } catch (error) {
       return { error: error.code ? 'Não foi possível gerar a guia de entrada.' : error.message };
+    } finally {
+      if (guideWindow && !guideWindow.isDestroyed()) guideWindow.destroy();
     }
   });
 
