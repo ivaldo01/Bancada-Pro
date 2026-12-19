@@ -225,6 +225,28 @@ function pickupAttempts(row) {
   }).join(' | ') || '—';
 }
 
+function pickupSection(order) {
+  const delivery = order.status === 'Entregue' && order.history.find(event => event.status === 'Entregue');
+  return `<section class="card desk-card">
+    <h2>Retirada do equipamento</h2>
+    <p>${delivery
+      ? `Entregue em ${dateTime.format(new Date(delivery.created_at))}.`
+      : 'Imprima o termo para colher a assinatura de quem retirar o equipamento.'}</p>
+    <div class="publication-actions">
+      <button class="primary-button" type="button" data-pickup-receipt="print">Imprimir termo de retirada</button>
+      <button class="stock-edit" type="button" data-pickup-receipt="pdf">Salvar termo em PDF</button>
+    </div>
+    <p class="form-message" data-pickup-message role="status"></p>
+    ${order.status === 'Pronta' ? `<form data-action="setStatus">
+      <input type="hidden" name="status" value="Entregue">
+      ${!order.exitCheck ? exitFields(order) : ''}
+      <label class="consent-choice"><input type="checkbox" required> Confirmo que o equipamento foi entregue.</label>
+      <button class="primary-button" type="submit">Registrar retirada</button>
+      <p class="form-message" role="alert"></p>
+    </form>` : ''}
+  </section>`;
+}
+
 function orderOverview(order, inBoard) {
   const sla = slaLabel(order, localDateKey(new Date()));
   const status = kanbanLabels[order.status] ?? order.status;
@@ -259,6 +281,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <button class="stock-edit" type="button" data-order-label="print">Imprimir etiqueta</button>
       <button class="stock-edit" type="button" data-order-label="pdf">Salvar etiqueta em PDF</button></div>`}
     <p class="form-message" id="receipt-message" role="status"></p>
+    ${!readOnly && staffRole() !== 'tecnico' && ['Pronta', 'Entregue'].includes(order.status) ? pickupSection(order) : ''}
     <article class="card desk-card" id="receipt" aria-labelledby="receipt-title">
       <header class="receipt-header">
         <div class="receipt-brand">
@@ -301,7 +324,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <label class="full-width">Status atual<select name="status" required>
       ${order.statuses.filter(status => {
         if (staffRole() === 'tecnico' && ['Recebida', 'Entregue', 'Cancelada'].includes(status)) return false;
-        return status !== 'Entregue' || ['Pronta', 'Entregue'].includes(order.status);
+        return status !== 'Entregue' || order.status === 'Entregue';
       })
         .map(status => option(status, status === 'Pronta' ? 'Pronta para retirada' : status, status === order.status)).join('')}</select></label>
       ${exitFields(order)}
@@ -645,6 +668,24 @@ function bindDeskActions(container, data, id, current) {
       }
     });
   }
+  const pickupButtons = [...container.querySelectorAll('[data-pickup-receipt]')];
+  for (const button of pickupButtons) {
+    button.addEventListener('click', async () => {
+      const message = container.querySelector('[data-pickup-message]');
+      const action = button.dataset.pickupReceipt;
+      pickupButtons.forEach(control => { control.disabled = true; });
+      message.textContent = '';
+      try {
+        if (await deskCall('outputPickupReceipt', id, action) && current()) {
+          message.textContent = action === 'print' ? 'Termo enviado à impressora.' : 'Termo salvo.';
+        }
+      } catch (error) {
+        if (current()) message.textContent = error.message;
+      } finally {
+        pickupButtons.forEach(control => { control.disabled = false; });
+      }
+    });
+  }
   const receipt = container.querySelector('[data-receipt]');
   if (!receipt) return;
 
@@ -754,7 +795,7 @@ async function submitDesk(event, editor, data, id, current) {
       deskFeedback = 'Ordem de serviço aberta.';
       location.hash = `ordens/${result}`;
     } else {
-      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.', setWhatsAppConsent: 'Preferência de WhatsApp salva.' }[action];
+      deskFeedback = { addCustomer: 'Cliente cadastrado.', addDevice: 'Equipamento cadastrado.', setStatus: values.status === 'Entregue' ? 'Retirada registrada. A OS foi marcada como entregue.' : 'Status atualizado.', updateSchedule: 'Técnico e prazo atualizados.', setWhatsAppConsent: 'Preferência de WhatsApp salva.' }[action];
       render();
     }
   } catch (error) {

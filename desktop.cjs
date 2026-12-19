@@ -13,6 +13,7 @@ const { join } = require('node:path');
 const { openStorage } = require('./storage.cjs');
 const { createStationLicense } = require('./station-license.cjs');
 const { labelSize, labelCode, readLabelOrderId, renderOrderLabel } = require('./order-label.cjs');
+const { renderPickupReceipt } = require('./pickup-receipt.cjs');
 const { localBackups } = require('./local-backup.cjs');
 
 let database;
@@ -431,6 +432,48 @@ app.whenReady().then(async () => {
       return { error: error.code ? 'Não foi possível gerar a etiqueta.' : error.message };
     } finally {
       if (labelWindow && !labelWindow.isDestroyed()) labelWindow.destroy();
+    }
+  });
+
+  handle('desk:outputPickupReceipt', async (event, id, action) => {
+    if (!desk) return { error: 'Banco de dados local indisponível.' };
+    if (!['print', 'pdf'].includes(action)) return { error: 'Operação inválida.' };
+    let receiptWindow;
+    try {
+      const markup = renderPickupReceipt(desk.getOrder(id), storeBrand?.get());
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      let destination;
+      if (action === 'pdf') {
+        const result = await dialog.showSaveDialog(parent, {
+          title: 'Salvar termo de retirada',
+          defaultPath: `${labelCode(id)}-retirada.pdf`,
+          filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        });
+        if (result.canceled || !result.filePath) return { value: false };
+        destination = result.filePath;
+      }
+
+      receiptWindow = new BrowserWindow({
+        show: false, parent, title: 'Termo de retirada',
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+      });
+      await receiptWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(markup));
+      if (destination) {
+        const pdf = await receiptWindow.webContents.printToPDF({ preferCSSPageSize: true });
+        await writeFile(destination, pdf);
+        return { value: true };
+      }
+      const printed = await new Promise((resolve, reject) => {
+        receiptWindow.webContents.print({ silent: false, pageSize: 'A4' }, (success, reason) => {
+          if (success || reason === 'Print job canceled') resolve(success);
+          else reject(new Error('Não foi possível imprimir. Confira a impressora ou salve o termo em PDF.'));
+        });
+      });
+      return { value: printed };
+    } catch (error) {
+      return { error: error.code ? 'Não foi possível gerar o termo de retirada.' : error.message };
+    } finally {
+      if (receiptWindow && !receiptWindow.isDestroyed()) receiptWindow.destroy();
     }
   });
 

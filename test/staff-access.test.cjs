@@ -67,7 +67,11 @@ test('permite assumir OS livre e repassá-la apenas pelo atual responsável', t 
   assert.throws(() => staff.handoff(3, id, 'bia'), /responsabilidade/);
   assert.throws(() => staff.assignmentInput(4, id, { technician: 'bia' }), /já tem responsável/);
   assert.equal(staff.can(4, 'setStatus', [id, 'Pronta']), false);
-  assert.equal(staff.can(4, 'setStatus', [id, 'Entregue']), false);
+  assert.equal(staff.can(4, 'setStatus', [id, 'Entregue']), true);
+  assert.equal(staff.can(4, 'setStatus', [id, 'Cancelada']), false);
+  assert.equal(staff.can(4, 'outputPickupReceipt', [id, 'print']), true);
+  assert.equal(staff.can(2, 'outputPickupReceipt', [id, 'print']), false);
+  assert.throws(() => desk.setStatus(id, 'Entregue'), /pronta para retirada/);
   assert.equal(staff.notes(4, id, 'Cliente confirmou o horário.')[0].author, 'balcao');
   assert.equal(staff.notes(2, id)[0].note, 'Cliente confirmou o horário.');
   assert.throws(() => staff.notes(3, id), /não tem acesso/);

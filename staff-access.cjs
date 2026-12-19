@@ -2,7 +2,7 @@ const { randomBytes, scryptSync, timingSafeEqual } = require('node:crypto');
 
 const frontDesk = new Set(['list', 'getOrder', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder',
   'updateSchedule', 'saveBudget', 'refreshBudget', 'registerCardPayment', 'orderCardPayments',
-  'orderWarranty', 'findWarrantyDevices', 'deviceHistory', 'registerWarranty', 'findLabelOrder', 'outputOrderLabel', 'saveReceipt',
+  'orderWarranty', 'findWarrantyDevices', 'deviceHistory', 'registerWarranty', 'findLabelOrder', 'outputOrderLabel', 'saveReceipt', 'outputPickupReceipt',
   'portalDetails', 'changePortal', 'portalQr', 'orderQuestions', 'whatsappHistory']);
 const technician = new Set(['list', 'getOrder', 'setStatus', 'orderInventory', 'setPartNeed', 'consumePart',
   'repairKnowledge', 'saveRepairKnowledge', 'portalDetails', 'orderQuestions']);
@@ -142,6 +142,7 @@ function createStaffAccess(database) {
       const user = sessions.get(sender);
       if (!user) return false;
       if (user.role === 'admin') return true;
+      if (user.role === 'balcao' && action === 'setStatus') return args[1] === 'Entregue';
       if (user.role === 'balcao') return frontDesk.has(action)
         && (action !== 'registerCardPayment' || !args[1]?.commissionCents);
       if (!technician.has(action)) return false;
