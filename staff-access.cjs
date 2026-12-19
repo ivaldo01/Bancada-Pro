@@ -2,9 +2,9 @@ const { randomBytes, scryptSync, timingSafeEqual } = require('node:crypto');
 
 const frontDesk = new Set(['list', 'getOrder', 'addCustomer', 'setWhatsAppConsent', 'addDevice', 'addOrder',
   'updateSchedule', 'saveBudget', 'refreshBudget', 'registerCardPayment', 'orderCardPayments',
-  'orderWarranty', 'findWarrantyDevices', 'deviceHistory', 'registerWarranty', 'findLabelOrder', 'outputOrderLabel', 'saveReceipt', 'outputPickupReceipt',
+  'orderWarranty', 'findWarrantyDevices', 'deviceHistory', 'registerWarranty', 'findLabelOrder', 'outputOrderLabel', 'saveReceipt', 'outputPickupReceipt', 'patternAvailability',
   'portalDetails', 'changePortal', 'portalQr', 'orderQuestions', 'whatsappHistory']);
-const technician = new Set(['list', 'getOrder', 'setStatus', 'orderInventory', 'setPartNeed', 'consumePart',
+const technician = new Set(['revealDevicePattern', 'list', 'getOrder', 'setStatus', 'orderInventory', 'setPartNeed', 'consumePart',
   'repairKnowledge', 'saveRepairKnowledge', 'portalDetails', 'orderQuestions']);
 
 function migrateStaffAccess(database) {

@@ -2,6 +2,7 @@ const { DatabaseSync, backup } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmSync } = require('node:fs');
 const { dirname, join } = require('node:path');
+const { stripDevicePatterns } = require('./device-pattern.cjs');
 const { openStorage } = require('./storage.cjs');
 const { createServiceDesk, migrateServiceDesk, schemaVersion } = require('./service-desk.cjs');
 
@@ -41,6 +42,7 @@ async function writeSnapshot(source, destination, prepareCopy) {
     const copy = new DatabaseSync(staged);
     try {
       copy.exec(`PRAGMA trusted_schema = OFF; PRAGMA journal_mode = DELETE; PRAGMA application_id = ${applicationId}`);
+      stripDevicePatterns(copy);
       prepareCopy?.(copy);
       checkBackup(copy);
     } finally {

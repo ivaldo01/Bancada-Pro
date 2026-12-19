@@ -1,6 +1,6 @@
 const { createStaffAccess } = require('./staff-access.cjs');
 const { createStoreBrand } = require('./store-brand.cjs');
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, safeStorage, shell } = require('electron');
 const QRCode = require('qrcode');
 const { renderWhatsAppReceipt } = require('./whatsapp-receipt.cjs');
 const { writeFile } = require('node:fs/promises');
@@ -140,7 +140,25 @@ app.whenReady().then(async () => {
     return { connected: Boolean(row), version: row?.value };
   });
 
-  const desk = database && createServiceDesk(database);
+  const patternProtection = {
+    available: () => safeStorage.isEncryptionAvailable()
+      && (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
+    encrypt: value => safeStorage.encryptString(value),
+    decrypt: value => safeStorage.decryptString(value),
+  };
+  const desk = database && createServiceDesk(database, patternProtection);
+  handle('desk:patternAvailability', () => ({ value: Boolean(desk && patternProtection.available()) }));
+  handle('desk:revealDevicePattern', (event, id) => {
+    const user = staff.status(event.sender.id).user;
+    if (user?.role !== 'tecnico' || !staff.can(event.sender.id, 'getOrder', [id])) {
+      return { error: 'A consulta é exclusiva do técnico responsável.' };
+    }
+    try {
+      return { value: desk.revealDevicePattern(id, user.username) };
+    } catch {
+      return { error: 'Não foi possível consultar o padrão protegido nesta estação.' };
+    }
+  });
   const integrationsPaused = Boolean(database?.prepare(
     "SELECT 1 FROM app_settings WHERE key = 'integrations_paused_after_restore'",
   ).get());

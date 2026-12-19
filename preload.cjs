@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bancada', {
+  patternAvailability: () => ipcRenderer.invoke('desk:patternAvailability'),
+  revealDevicePattern: id => ipcRenderer.invoke('desk:revealDevicePattern', id),
   staffStatus: () => ipcRenderer.invoke('staff:status'),
   staffSetup: input => ipcRenderer.invoke('staff:setup', input),
   staffLogin: input => ipcRenderer.invoke('staff:login', input),
