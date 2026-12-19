@@ -12,6 +12,9 @@ function migrateStaffAccess(database) {
     username TEXT PRIMARY KEY COLLATE NOCASE, role TEXT NOT NULL CHECK (role IN ('admin','balcao','tecnico')),
     salt TEXT NOT NULL, password_hash TEXT NOT NULL
   ) STRICT`);
+  if (!database.prepare('PRAGMA table_info(staff_accounts)').all().some(column => column.name === 'active')) {
+    database.exec('ALTER TABLE staff_accounts ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))');
+  }
   database.exec(`
     CREATE TABLE IF NOT EXISTS staff_order_notes (
       id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES service_orders(id),
@@ -29,16 +32,34 @@ function createStaffAccess(database) {
   const sessions = new Map();
   const status = sender => ({ setup: count.get().total === 0, user: sessions.get(sender) ?? null });
 
+  function passwordCredentials(password) {
+    if (typeof password !== 'string' || password.length < 4 || password.length > 128) {
+      throw new Error('Use uma senha de 4 a 128 caracteres.');
+    }
+    const salt = randomBytes(16).toString('hex');
+    return [salt, scryptSync(password, salt, 64).toString('hex')];
+  }
+
+  function adminAccount(sender, username) {
+    if (sessions.get(sender)?.role !== 'admin') throw new Error('Acesso restrito à administração.');
+    const account = typeof username === 'string' && accounts.get(username.trim());
+    if (!account) throw new Error('Selecione um usuário cadastrado.');
+    return account;
+  }
+
+  function endSessions(username, exceptSender) {
+    for (const [sender, user] of sessions) {
+      if (user.username === username && sender !== exceptSender) sessions.delete(sender);
+    }
+  }
+
   function create(input, role) {
     const username = typeof input?.username === 'string' ? input.username.trim().toLowerCase() : '';
     if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw new Error('Use um usuário de 3 a 40 caracteres, com letras, números, ponto, hífen ou sublinhado.');
-    if (typeof input.password !== 'string' || input.password.length < 4 || input.password.length > 128) {
-      throw new Error('Use uma senha de 4 a 128 caracteres.');
-    }
     if (!['admin', 'balcao', 'tecnico'].includes(role)) throw new Error('Selecione um perfil válido.');
     if (accounts.get(username)) throw new Error('Este usuário já existe.');
-    const salt = randomBytes(16).toString('hex');
-    database.prepare('INSERT INTO staff_accounts VALUES (?, ?, ?, ?)').run(username, role, salt, scryptSync(input.password, salt, 64).toString('hex'));
+    database.prepare('INSERT INTO staff_accounts (username, role, salt, password_hash) VALUES (?, ?, ?, ?)')
+      .run(username, role, ...passwordCredentials(input.password));
     return { username, role };
   }
 
@@ -51,7 +72,7 @@ function createStaffAccess(database) {
     const name = value.trim();
     if (!name) return '';
     const account = accounts.get(name);
-    if (account?.role !== 'tecnico') throw new Error('Selecione um técnico cadastrado.');
+    if (account?.role !== 'tecnico' || !account.active) throw new Error('Selecione um técnico cadastrado.');
     return account.username;
   }
 
@@ -70,7 +91,7 @@ function createStaffAccess(database) {
       const password = typeof input?.password === 'string' ? input.password.slice(0, 129) : '';
       const account = accounts.get(username);
       const candidate = scryptSync(password, account?.salt ?? 'bancada-invalid-user', 64);
-      if (!account || !timingSafeEqual(candidate, Buffer.from(account.password_hash, 'hex'))) {
+      if (!account?.active || !timingSafeEqual(candidate, Buffer.from(account.password_hash, 'hex'))) {
         if (++attempts >= 5) { waitUntil = Date.now() + 30_000; attempts = 0; }
         throw new Error('Usuário ou senha inválidos.');
       }
@@ -85,11 +106,26 @@ function createStaffAccess(database) {
     },
     directory(sender) {
       if (sessions.get(sender)?.role !== 'admin') throw new Error('Acesso restrito à administração.');
-      return database.prepare('SELECT username, role FROM staff_accounts ORDER BY username').all();
+      return database.prepare('SELECT username, role, active FROM staff_accounts ORDER BY username').all();
+    },
+    resetPassword(sender, input) {
+      const account = adminAccount(sender, input?.username);
+      database.prepare('UPDATE staff_accounts SET salt = ?, password_hash = ? WHERE username = ?')
+        .run(...passwordCredentials(input?.password), account.username);
+      endSessions(account.username, sender);
+    },
+    setActive(sender, input) {
+      const account = adminAccount(sender, input?.username);
+      if (typeof input?.active !== 'boolean') throw new Error('Selecione a situação da conta.');
+      if (!input.active && account.username === sessions.get(sender).username) {
+        throw new Error('Você não pode desativar a conta que está usando.');
+      }
+      database.prepare('UPDATE staff_accounts SET active = ? WHERE username = ?').run(Number(input.active), account.username);
+      if (!input.active) endSessions(account.username);
     },
     technicians(sender) {
       if (!sessions.has(sender)) throw new Error('Entre para consultar a equipe.');
-      return database.prepare("SELECT username FROM staff_accounts WHERE role = 'tecnico' ORDER BY username").all();
+      return database.prepare("SELECT username FROM staff_accounts WHERE role = 'tecnico' AND active = 1 ORDER BY username").all();
     },
     assignmentInput(sender, id, input) {
       if (sessions.get(sender)?.role === 'admin') {
