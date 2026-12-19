@@ -59,7 +59,7 @@ function projectSnapshot(snapshot, now = Date.now()) {
   const lastQuestion = Array.isArray(snapshot.questions) ? snapshot.questions.at(-1) : null;
   const question = typeof lastQuestion?.id === 'string' && /^[a-f0-9]{32}$/.test(lastQuestion.id)
     && typeof lastQuestion.text === 'string'
-    ? { id: lastQuestion.id, text: publicText(lastQuestion.text, 280), answered: Boolean(lastQuestion.answer) }
+    ? { id: lastQuestion.id, text: publicText(lastQuestion.text, 280), answered: Boolean(lastQuestion.answer), ...(lastQuestion.kind === 'backup' ? { kind: 'backup' } : {}) }
     : null;
   return {
     orderCode, device, status, receivedAt, timeline,

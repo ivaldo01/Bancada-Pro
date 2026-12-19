@@ -57,9 +57,11 @@ function createOrderQuestionHandler(env = process.env, command = redisCommand) {
     const now = new Date().toISOString();
     const args = ['EVAL', questionsScript, 1, key, action, now];
     if (action === 'ask') {
-      const text = typeof input.text === 'string' ? input.text.trim() : '';
+      if (input.kind !== undefined && input.kind !== 'backup') return reply(response, 400, { error: 'invalid_question' });
+      const text = input.kind === 'backup' ? 'Você já fez uma cópia de segurança dos dados deste aparelho?'
+        : typeof input.text === 'string' ? input.text.trim() : '';
       if (!text || text.length > 280) return reply(response, 400, { error: 'invalid_question' });
-      args.push(JSON.stringify({ id: randomBytes(16).toString('hex'), text, askedAt: now }));
+      args.push(JSON.stringify({ id: randomBytes(16).toString('hex'), text, askedAt: now, ...(input.kind === 'backup' ? { kind: 'backup' } : {}) }));
     }
     if (action === 'respond') {
       if (!validId(input.id) || !answers.has(input.answer)) return reply(response, 400, { error: 'invalid_answer' });

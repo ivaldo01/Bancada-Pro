@@ -22,7 +22,14 @@ function showQuestion(question, closed) {
   elements['question-section'].hidden = !question;
   if (!question) return;
   elements['question-text'].textContent = question.text;
-  elements['question-answer'].value = '';
+  const answer = elements['question-answer'];
+  const labels = question.kind === 'backup'
+    ? { yes: 'Sim, fiz o backup', no: 'Ainda não fiz o backup', unsure: 'Não sei confirmar' }
+    : { yes: 'Sim', no: 'Não', unsure: 'Não sei' };
+  for (const option of answer.options) {
+    if (option.value) option.textContent = labels[option.value];
+  }
+  answer.value = '';
   elements['question-form'].hidden = question.answered || closed;
   elements['question-message'].textContent = question.answered ? 'Resposta recebida pela assistência.'
     : closed ? 'O atendimento foi encerrado.' : '';

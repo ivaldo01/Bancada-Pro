@@ -373,6 +373,7 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
     ${readOnly || staffRole() === 'tecnico' ? '' : cardPaymentSection()}
     ${readOnly || staffRole() === 'tecnico' ? '' : warrantySection()}
     ${readOnly || staffRole() === 'balcao' ? '' : repairKnowledgeSection()}
+    ${!readOnly && staffRole() === 'tecnico' ? questionPanel({ canAsk: !['Entregue', 'Cancelada'].includes(order.status) }) : ''}
     ${!readOnly && staffRole() !== 'tecnico' ? `<details class="card desk-card portal-publication"><summary>Publicar no portal da OS</summary>
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
@@ -432,6 +433,60 @@ async function renderDesk(route, id, current, feedback) {
   }
 }
 
+function questionPanel({ canAsk, custom = false }) {
+  return `<section class="card desk-card" data-order-questions><h2>Perguntas ao cliente</h2>
+    <div class="publication-actions">
+      <button type="button" class="stock-edit" data-load-questions>Consultar respostas</button>
+      ${canAsk ? '<button type="button" class="primary-button" data-ask-backup>Solicitar confirmação de backup</button>' : ''}
+    </div>
+    ${canAsk && custom ? `<form data-ask-question>
+      <label>Pergunta de sim ou não<textarea name="text" maxlength="280" required></textarea></label>
+      <button class="stock-edit" type="submit">Publicar pergunta</button>
+    </form>` : ''}
+    <p class="form-message" role="status" data-question-feedback></p>
+    <div data-question-history></div>
+  </section>`;
+}
+
+function bindOrderQuestions(container, id, current) {
+  const section = container.querySelector('[data-order-questions]');
+  if (!section) return;
+  const status = section.querySelector('[data-question-feedback]');
+  const read = section.querySelector('[data-load-questions]');
+  const askBackup = section.querySelector('[data-ask-backup]');
+  const custom = section.querySelector('[data-ask-question]');
+  const controls = [...section.querySelectorAll('button')];
+  const generic = { yes: 'Sim', no: 'Não', unsure: 'Não sei' };
+  const backup = { yes: 'Backup feito', no: 'Backup ainda não feito', unsure: 'Cliente não soube confirmar' };
+  async function showQuestions(text, kind) {
+    if (read.disabled) return;
+    controls.forEach(button => { button.disabled = true; });
+    status.textContent = '';
+    try {
+      const rows = await deskCall('orderQuestions', id, text, kind);
+      if (!current() || !status.isConnected) return;
+      section.querySelector('[data-question-history]').innerHTML = table('Histórico de perguntas', rows, [
+        ['Pergunta', row => escapeHtml(row.text)],
+        ['Resposta', row => (row.kind === 'backup' ? backup : generic)[row.answer] ?? 'Aguardando resposta'],
+        ['Respondida em', row => row.answeredAt ? dateTime.format(new Date(row.answeredAt)) : '—'],
+      ], 'Nenhuma pergunta publicada.');
+      status.textContent = kind === 'backup' ? 'Pedido de confirmação publicado no portal.'
+        : text !== undefined ? 'Pergunta publicada no portal.' : 'Perguntas atualizadas.';
+      if (text !== undefined) custom.reset();
+    } catch (error) {
+      if (current()) status.textContent = error.message;
+    } finally {
+      controls.forEach(button => { button.disabled = false; });
+    }
+  }
+  read.addEventListener('click', () => { void showQuestions(); });
+  askBackup?.addEventListener('click', () => { void showQuestions(undefined, 'backup'); });
+  custom?.addEventListener('submit', event => {
+    event.preventDefault();
+    void showQuestions(custom.elements.text.value);
+  });
+}
+
 function bindOrderPublication(container, id, current) {
   const section = container.querySelector('[data-publication-settings]');
   if (!section) return;
@@ -470,15 +525,7 @@ function bindOrderPublication(container, id, current) {
       </form>` : `<p>${details.differentHub
         ? 'Configure o hub original da OS para atualizar ou revogar o link.'
         : 'Configure o endereço e a credencial do portal para publicar.'}</p>`}
-      ${details.configured && details.url ? `<section class="card desk-card"><h2>Perguntas ao cliente</h2>
-        <button type="button" class="stock-edit" data-load-questions>Consultar perguntas e respostas</button>
-        <div data-question-history></div>
-        ${details.pending?.revocation ? '' : `<form data-ask-question>
-          <label>Pergunta de sim ou não<textarea name="text" maxlength="280" required></textarea></label>
-          <p>Use apenas para informações do atendimento, como confirmar um backup.</p>
-          <button class="primary-button" type="submit">Publicar pergunta</button>
-        </form>`}
-      </section>` : ''}
+      ${details.configured && details.url ? questionPanel({ canAsk: !details.pending?.revocation, custom: true }) : ''}
       <p class="form-message" role="status" data-publication-feedback>${escapeHtml(feedback)}</p>`;
 
     const status = section.querySelector('[data-publication-feedback]');
@@ -494,32 +541,7 @@ function bindOrderPublication(container, id, current) {
         button.disabled = false;
       }
     });
-    const readQuestions = section.querySelector('[data-load-questions]');
-    const askQuestion = section.querySelector('[data-ask-question]');
-    async function showQuestions(button, text) {
-      button.disabled = true;
-      try {
-        const rows = await deskCall('orderQuestions', id, text);
-        if (!current() || !status.isConnected) return;
-        const labels = { yes: 'Sim', no: 'Não', unsure: 'Não sei' };
-        section.querySelector('[data-question-history]').innerHTML = table('Histórico de perguntas', rows, [
-          ['Pergunta', row => escapeHtml(row.text)],
-          ['Resposta', row => labels[row.answer] ?? 'Aguardando resposta'],
-          ['Respondida em', row => row.answeredAt ? dateTime.format(new Date(row.answeredAt)) : '—'],
-        ], 'Nenhuma pergunta publicada.');
-        status.textContent = text === undefined ? 'Perguntas atualizadas.' : 'Pergunta publicada no portal.';
-        if (text !== undefined) askQuestion.reset();
-      } catch (error) {
-        if (current()) status.textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
-    }
-    readQuestions?.addEventListener('click', () => { void showQuestions(readQuestions); });
-    askQuestion?.addEventListener('submit', event => {
-      event.preventDefault();
-      void showQuestions(askQuestion.querySelector('button'), askQuestion.elements.text.value);
-    });
+    bindOrderQuestions(section, id, current);
     section.querySelector('[data-copy-portal]')?.addEventListener('click', async () => {
       const input = section.querySelector('[data-publication-url]');
       try {
@@ -700,6 +722,7 @@ function bindDeskActions(container, data, id, current) {
   }
   bindBudget(container, id, current, data.budget);
   bindWhatsAppHistory(container, id, current);
+  if (staffRole() === 'tecnico') bindOrderQuestions(container, id, current);
   bindOrderPublication(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
     if (['staffHandoff', 'staffNotes'].includes(editor.dataset.action)) continue;

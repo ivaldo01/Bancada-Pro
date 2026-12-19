@@ -55,11 +55,11 @@ function portalClient(env = process.env, request = fetch) {
       if (result.published !== Boolean(snapshot)) throw retryablePortalError('O hub não confirmou a alteração.');
       return result;
     },
-    async questions(token, text) {
+    async questions(token, text, kind) {
       const response = await request(new URL('/api/order-question', origin), {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
         headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, action: text === undefined ? 'read' : 'ask', text }),
+        body: JSON.stringify({ token, action: text === undefined && kind === undefined ? 'read' : 'ask', text, kind }),
       });
       const result = await response.json();
       const messages = {
@@ -68,7 +68,7 @@ function portalClient(env = process.env, request = fetch) {
         not_found: 'O link da OS não está ativo.',
         limit: 'Este link atingiu o limite de dez perguntas.',
       };
-      if (response.status === 404 && text === undefined) return [];
+      if (response.status === 404 && text === undefined && kind === undefined) return [];
       if (!response.ok || !Array.isArray(result.questions)) {
         throw new Error(messages[result.error] ?? 'Não foi possível consultar ou publicar a pergunta.');
       }
@@ -324,17 +324,20 @@ function createOrderPublication(database, getOrder, client, encodePhoto, readBra
     return true;
   }
 
-  async function questions(id, text) {
+  async function questions(id, text, kind) {
     const row = saved(id);
     if (!client || row.origin !== client.origin || !row.published_at) {
       throw new Error('Publique a OS no portal para usar as perguntas.');
     }
-    if (text !== undefined) {
+    if (text !== undefined || kind !== undefined) {
       if (pendingByOrder.get(id)?.payload === null) throw new Error('A revogação do link está pendente.');
       if (['Entregue', 'Cancelada'].includes(getOrder(id).status)) throw new Error('Esta OS está encerrada.');
-      if (typeof text !== 'string' || !text.trim() || text.length > 280) throw new Error('Informe uma pergunta de até 280 caracteres.');
+      if (kind !== undefined && kind !== 'backup') throw new Error('Selecione um tipo de pergunta válido.');
+      if (kind === undefined && (typeof text !== 'string' || !text.trim() || text.length > 280)) {
+        throw new Error('Informe uma pergunta de até 280 caracteres.');
+      }
     }
-    const questions = await client.questions(row.tracking_token, text);
+    const questions = await client.questions(row.tracking_token, text, kind);
     const latest = questions.at(-1);
     if (!latest?.answer && typeof latest?.id === 'string' && /^[a-f0-9]{32}$/.test(latest.id)
         && Number.isFinite(Date.parse(latest.askedAt))) {
