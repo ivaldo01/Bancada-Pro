@@ -515,3 +515,6 @@ form label.consent-choice { display: flex; align-items: center; }
   #receipt .receipt-groups section { background: white; break-inside: avoid; }
   #receipt h3, #receipt h4 { break-after: avoid; }
 }
+
+.receipt-signature { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; break-inside: avoid; }
+.receipt-signature-line { border-top: 1px solid currentColor; max-width: 400px; margin: 42px 0 18px; padding-top: 6px; font-size: 13px; }
