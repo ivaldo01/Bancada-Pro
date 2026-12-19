@@ -289,7 +289,7 @@ app.whenReady().then(async () => {
       if (!publication) return { error: 'Banco de dados local indisponível.' };
       if (!license.status().allowed && (
         (method === 'requestChange' && args[1] !== null)
-        || (method === 'questions' && args[1] !== undefined)
+        || (method === 'questions' && (args[1] !== undefined || args[2] !== undefined))
       )) {
         return { error: 'Valide a licença em Configurações para publicar no portal.' };
       }

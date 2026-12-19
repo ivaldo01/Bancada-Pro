@@ -33,6 +33,9 @@ test('exige login, separa operações administrativas e limita o técnico à OS 
   const other = createOrder('outra');
   assert.equal(staff.can(2, 'getOrder', [own]), true);
   assert.equal(staff.can(2, 'getOrder', [other]), false);
+  assert.equal(staff.can(2, 'orderQuestions', [own, undefined, 'backup']), true);
+  assert.equal(staff.can(2, 'orderQuestions', [other, undefined, 'backup']), false);
+  assert.equal(staff.can(2, 'orderQuestions', [own, 'Pergunta avulsa']), false);
   assert.equal(staff.can(2, 'setStatus', [own, 'Entregue']), false);
   assert.equal(staff.can(2, 'setStatus', [own, 'Pronta']), true);
   assert.equal(staff.can(2, 'updateSchedule', [own]), false);

@@ -184,6 +184,7 @@ function createStaffAccess(database) {
       if (!technician.has(action)) return false;
       if (action === 'list') return true;
       if (!Number.isSafeInteger(args[0]) || assigned.get(args[0])?.technician.trim().toLowerCase() !== user.username) return false;
+      if (action === 'orderQuestions') return args[1] === undefined && (args[2] === undefined || args[2] === 'backup');
       return action !== 'setStatus' || ['Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta'].includes(args[1]);
     },
     visiblePayments(sender, data) {

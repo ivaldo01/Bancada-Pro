@@ -56,6 +56,18 @@ test('autoriza perguntas da bancada e recebe somente respostas estruturadas sem 
   const { questions } = await (await send({ action: 'read' }, true)).json();
   assert.equal(questions[0].answer, 'yes');
   assert.deepEqual(projectSnapshot(state).question, { id, text: 'Já fez o backup?', answered: true });
+  assert.equal((await send({ action: 'ask', kind: 'unsupported' }, true)).status, 400);
+  const backupResponse = await send({ action: 'ask', kind: 'backup', text: 'Texto não usado' }, true);
+  assert.equal(backupResponse.status, 200);
+  const backupQuestion = (await backupResponse.json()).questions.at(-1);
+  assert.equal(backupQuestion.kind, 'backup');
+  assert.match(backupQuestion.text, /cópia de segurança/);
+  assert.deepEqual(projectSnapshot(state).question, { id, text: backupQuestion.text, kind: 'backup', answered: false });
+  assert.equal((await send({ action: 'respond', id, answer: 'unsure' })).status, 200);
+  const backupHistory = await (await send({ action: 'read' }, true)).json();
+  assert.equal(backupHistory.questions.at(-1).answer, 'unsure');
+  assert.equal(projectSnapshot(state).question.answered, true);
+  assert.equal(projectSnapshot(state).question.answer, undefined);
   state.published = false;
   assert.equal((await send({ action: 'respond', id, answer: 'yes' })).status, 404);
 });
