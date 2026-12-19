@@ -521,3 +521,27 @@ form label.consent-choice { display: flex; align-items: center; }
 
 .receipt-format { font-size: 12px; font-weight: 700; }
 .receipt-format select { display: block; margin-top: 4px; }
+
+.device-pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 8px;
+  width: max-content;
+  margin: 10px 0;
+  touch-action: none;
+}
+.device-pattern-point {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--navy);
+  background: #fff;
+  font: inherit;
+}
+button.device-pattern-point { cursor: pointer; }
+.device-pattern-point[aria-pressed="true"], .device-pattern-point[data-step]:not([data-step=""]) {
+  background: var(--navy);
+  color: white;
+}

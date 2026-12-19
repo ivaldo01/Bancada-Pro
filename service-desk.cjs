@@ -1,3 +1,4 @@
+const { devicePatterns, migrateDevicePatterns } = require('./device-pattern.cjs');
 const { migrateStaffAccess } = require('./staff-access.cjs');
 const { migrateRepairKnowledge, createRepairKnowledge } = require('./repair-knowledge.cjs');
 const { migrateWarranty, createWarranty } = require('./warranty.cjs');
@@ -9,7 +10,7 @@ const { orderBudget } = require('./order-budget.cjs');
 const { readDashboard } = require('./dashboard.cjs');
 const { intakeGroups } = require('./ui/intake-checklist.js');
 
-const schemaVersion = 28;
+const schemaVersion = 29;
 const statuses = ['Recebida', 'Em diagnóstico', 'Aguardando aprovação', 'Aguardando peça', 'Em reparo', 'Pronta', 'Entregue', 'Cancelada'];
 const checklist = intakeGroups.flatMap(group => group.items.map(item => item.value));
 const exitItems = [
@@ -124,6 +125,7 @@ function migrateServiceDesk(database) {
   migrateCardPayments(database);
   migrateWarranty(database);
   migrateStaffAccess(database);
+  migrateDevicePatterns(database);
   migrateRepairKnowledge(database);
   database.exec(`
     UPDATE app_settings SET value = '${schemaVersion}' WHERE key = 'schema_version'
@@ -179,7 +181,8 @@ function transaction(database, work) {
   }
 }
 
-function createServiceDesk(database) {
+function createServiceDesk(database, patternProtection) {
+  const patterns = devicePatterns(database, patternProtection);
   const whatsapp = createWhatsAppQueue(database);
   const budgets = orderBudget(database);
   const statusInsert = database.prepare('INSERT INTO order_status_history (order_id, status) VALUES (?, ?)');
@@ -307,9 +310,14 @@ function createServiceDesk(database) {
         whatsapp.enqueue(received);
         if (status !== 'Recebida') whatsapp.enqueue(statusInsert.run(id, status).lastInsertRowid);
         if (schedule.some(Boolean)) saveSchedule.run(id, ...schedule);
+        patterns.save(id, input.devicePattern, input.patternAuthorized);
         for (const photo of photos) photoInsert.run(id, photo.type, photo.bytes);
         return id;
       });
+    },
+
+    revealDevicePattern(id, technician) {
+      return transaction(database, () => patterns.reveal(identifier(id), technician));
     },
 
     getOrder(id) {
@@ -368,6 +376,7 @@ function createServiceDesk(database) {
         database.prepare('UPDATE service_orders SET status = ? WHERE id = ?').run(status, id);
         const { lastInsertRowid } = statusInsert.run(id, status);
         if (completedCheck) exitInsert.run(lastInsertRowid, completedCheck);
+        if (['Pronta', 'Entregue', 'Cancelada'].includes(status)) patterns.remove(id);
         if (current.status !== status) {
           if (current.status === 'Pronta') whatsapp.cancelPickupReminders(id);
           whatsapp.enqueue(lastInsertRowid);

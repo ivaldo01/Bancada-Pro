@@ -134,6 +134,32 @@ function intakeSummary(savedItems) {
   </details>`;
 }
 
+function patternGrid(sequence = '') {
+  return `<div class="device-pattern-grid" aria-label="Grade de padrão">
+    ${Array.from({ length: 9 }, (_, index) => {
+      const point = String(index + 1);
+      const step = sequence.indexOf(point) + 1;
+      return sequence
+        ? `<span class="device-pattern-point" data-step="${step || ''}">${step || '•'}</span>`
+        : `<button type="button" class="device-pattern-point" data-pattern-point="${point}" aria-label="Ponto ${point}" aria-pressed="false">•</button>`;
+    }).join('')}
+  </div>`;
+}
+
+function patternIntakeFields() {
+  return `<details class="full-width" data-pattern-intake hidden>
+    <summary>Padrão Android (opcional)</summary>
+    <label class="consent-choice"><input type="checkbox" name="patternAuthorized"> O cliente autorizou guardar o padrão para este atendimento.</label>
+    <fieldset data-pattern-drawing disabled>
+      <legend>Padrão de desbloqueio</legend>
+      <p>Arraste pelos pontos ou selecione-os em sequência.</p>
+      ${patternGrid()}
+      <button type="button" class="stock-edit" data-pattern-clear>Limpar padrão</button>
+      <p aria-live="polite" data-pattern-feedback></p>
+    </fieldset>
+  </details>`;
+}
+
 function orderPage({ customers, orders, maxPhotos, maxPhotoSize }) {
   const registration = form('Nova ordem de serviço', 'addOrder', `
     <label class="full-width">Cliente<select name="intakeCustomer" required>
@@ -172,6 +198,7 @@ function orderPage({ customers, orders, maxPhotos, maxPhotoSize }) {
     <label>Defeito relatado<textarea name="reportedIssue" required maxlength="2000" rows="3"></textarea></label>
     <label>Observações de entrada<textarea name="intakeNotes" maxlength="2000" rows="3"></textarea></label>
     ${intakeFields()}
+    ${patternIntakeFields()}
     <label class="full-width">Fotos de entrada<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Até ${maxPhotos} fotos em JPEG, PNG ou WebP, com ${maxPhotoSize / 1024 / 1024} MB por foto.</small>
     </label>
@@ -350,6 +377,11 @@ function detailPage(order, { inBoard = false, readOnly = false } = {}) {
       <div data-publication-settings><p>Consultando publicação…</p></div>
     </details>` : ''}
     ${readOnly ? '' : '<section class="card desk-card" data-staff-notes></section>'}
+    ${!readOnly && staffRole() === 'tecnico' && !['Pronta', 'Entregue', 'Cancelada'].includes(order.status) ? `<section class="card desk-card">
+      <h2>Padrão do aparelho</h2>
+      <button type="button" class="stock-edit" data-reveal-pattern>Consultar padrão</button>
+      <div aria-live="polite" data-pattern-result></div>
+    </section>` : ''}
     ${!readOnly && staffRole() === 'tecnico' && !['Entregue', 'Cancelada'].includes(order.status) ? '<div data-handoff></div>' : ''}
     ${recordedExitCheck(order)}
     ${table('Histórico de status', order.history, [
@@ -642,12 +674,39 @@ function bindDeskActions(container, data, id, current) {
   bindOrderCardPayments(container, data, id, current);
   bindOrderWarranty(container, id, current);
   bindRepairKnowledge(container, id, current);
+  const revealPattern = container.querySelector('[data-reveal-pattern]');
+  if (revealPattern) {
+    const result = container.querySelector('[data-pattern-result]');
+    let hideAfter;
+    revealPattern.addEventListener('click', async () => {
+      clearTimeout(hideAfter);
+      result.textContent = '';
+      revealPattern.disabled = true;
+      try {
+        const sequence = await deskCall('revealDevicePattern', id);
+        if (!current()) return;
+        if (typeof sequence === 'string' && /^[1-9]{4,9}$/.test(sequence)) {
+          result.innerHTML = patternGrid(sequence);
+          hideAfter = setTimeout(() => result.replaceChildren(), 30_000);
+        } else {
+          result.textContent = 'Sem padrão disponível para esta OS.';
+        }
+      } catch (error) {
+        if (current()) result.textContent = error.message;
+      } finally {
+        revealPattern.disabled = false;
+      }
+    });
+  }
   bindBudget(container, id, current, data.budget);
   bindWhatsAppHistory(container, id, current);
   bindOrderPublication(container, id, current);
   for (const editor of container.querySelectorAll('form[data-action]')) {
     if (['staffHandoff', 'staffNotes'].includes(editor.dataset.action)) continue;
-    if (editor.dataset.action === 'addOrder') bindOrderIntake(editor, data.devices);
+    if (editor.dataset.action === 'addOrder') {
+      bindOrderIntake(editor, data.devices);
+      bindPatternIntake(editor, current);
+    }
     const exit = editor.querySelector('.exit-fields');
     if (exit) {
       const status = editor.elements.namedItem('status');
@@ -750,6 +809,78 @@ function bindOrderIntake(editor, devices) {
   updateMode();
 }
 
+function bindPatternIntake(editor, current) {
+  const details = editor.querySelector('[data-pattern-intake]');
+  const consent = editor.elements.patternAuthorized;
+  const drawing = details.querySelector('[data-pattern-drawing]');
+  const grid = drawing.querySelector('.device-pattern-grid');
+  const points = [...grid.querySelectorAll('[data-pattern-point]')];
+  const feedback = drawing.querySelector('[data-pattern-feedback]');
+  let sequence = '';
+  let pointer = null;
+
+  function paint() {
+    for (const point of points) {
+      const step = sequence.indexOf(point.dataset.patternPoint) + 1;
+      point.setAttribute('aria-pressed', String(Boolean(step)));
+      point.textContent = step || '•';
+    }
+    feedback.textContent = sequence.length ? `${sequence.length} pontos selecionados` : '';
+    drawing.dataset.pattern = sequence;
+  }
+
+  function select(point) {
+    if (!point || sequence.includes(point)) return;
+    if (sequence) {
+      const from = Number(sequence.at(-1)) - 1;
+      const to = Number(point) - 1;
+      const column = (from % 3 + to % 3) / 2;
+      const row = (Math.floor(from / 3) + Math.floor(to / 3)) / 2;
+      if (Number.isInteger(column) && Number.isInteger(row)) {
+        const middle = String(row * 3 + column + 1);
+        if (!sequence.includes(middle)) sequence += middle;
+      }
+    }
+    sequence += point;
+    paint();
+  }
+
+  consent.addEventListener('change', () => {
+    drawing.disabled = !consent.checked;
+    sequence = '';
+    paint();
+  });
+  drawing.querySelector('[data-pattern-clear]').addEventListener('click', () => {
+    sequence = '';
+    paint();
+  });
+  grid.addEventListener('click', event => {
+    if (event.detail === 0 && !drawing.disabled) select(event.target.closest('[data-pattern-point]')?.dataset.patternPoint);
+  });
+  grid.addEventListener('pointerdown', event => {
+    if (drawing.disabled || pointer !== null || event.button !== 0) return;
+    const point = event.target.closest('[data-pattern-point]')?.dataset.patternPoint;
+    if (!point) return;
+    sequence = '';
+    pointer = event.pointerId;
+    grid.setPointerCapture(pointer);
+    select(point);
+  });
+  grid.addEventListener('pointermove', event => {
+    if (event.pointerId !== pointer || drawing.disabled) return;
+    const point = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-pattern-point]');
+    if (grid.contains(point)) select(point.dataset.patternPoint);
+  });
+  grid.addEventListener('lostpointercapture', () => { pointer = null; });
+  grid.addEventListener('pointercancel', () => {
+    sequence = '';
+    paint();
+  });
+  void deskCall('patternAvailability').then(available => {
+    if (current()) details.hidden = !available;
+  }).catch(() => {});
+}
+
 async function submitDesk(event, editor, data, id, current) {
   event.preventDefault();
   const button = editor.querySelector('button');
@@ -775,7 +906,12 @@ async function submitDesk(event, editor, data, id, current) {
       }
       const photos = await Promise.all(files.map(async file => ({ type: file.type, bytes: await file.arrayBuffer() })));
       const { intakeCustomer, customerName, customerPhone, deviceId, category, model, imei, serial } = values;
+      const devicePattern = values.patternAuthorized ? editor.querySelector('[data-pattern-drawing]').dataset.pattern ?? '' : undefined;
+      if (devicePattern !== undefined && devicePattern.length < 4) {
+        throw new Error('Desenhe pelo menos quatro pontos ou desmarque a autorização do padrão.');
+      }
       result = await deskCall(action, {
+        devicePattern, patternAuthorized: values.patternAuthorized !== undefined,
         ...(intakeCustomer === 'new'
           ? { newCustomer: { name: customerName, phone: customerPhone, whatsappConsent: formData.has('whatsappConsent') } }
           : { customerId: Number(intakeCustomer) }),
